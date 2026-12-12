@@ -50,7 +50,7 @@ export class BookingsService {
         const quantity = quantities.get(type.id)!;
         if (quantity > type.maxPerOrder) throw new BadRequestException('Quantity exceeds the limit for a ticket type');
         totalAmount += type.price * BigInt(quantity);
-        return { eventId, ticketTypeId: type.id, quantity, unitPrice: type.price };
+        return { ticketTypeId: type.id, quantity, unitPrice: type.price };
       });
       if (totalAmount > MAX_BOOKING_TOTAL) throw new BadRequestException('Booking total exceeds the supported amount');
 
@@ -63,11 +63,18 @@ export class BookingsService {
       }
 
       const booking = await tx.booking.create({
-        data: { userId, eventId, requestKey: key, totalAmount, createdAt, expiresAt: new Date(createdAt.getTime() + BOOKING_HOLD_MS) },
+        data: {
+          userId,
+          eventId,
+          requestKey: key,
+          totalAmount,
+          createdAt,
+          expiresAt: new Date(createdAt.getTime() + BOOKING_HOLD_MS),
+          items: { createMany: { data: items } },
+        },
+        include: BOOKING_ITEMS,
       });
-      await tx.bookingItem.createMany({ data: items.map((item) => ({ ...item, bookingId: booking.id })) });
-      const result = await tx.booking.findUniqueOrThrow({ where: { id: booking.id }, include: BOOKING_ITEMS });
-      return { booking: bookingDetails(result), replayed: false };
+      return { booking: bookingDetails(booking), replayed: false };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 

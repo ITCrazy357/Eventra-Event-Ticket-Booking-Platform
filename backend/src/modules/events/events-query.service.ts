@@ -111,7 +111,7 @@ export class EventsQueryService {
   }
 
   private async findPage(where: Prisma.EventWhereInput, query: PageQuery) {
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total] = await Promise.all([
       this.prisma.event.findMany({
         where,
         select: EVENT_CARD,

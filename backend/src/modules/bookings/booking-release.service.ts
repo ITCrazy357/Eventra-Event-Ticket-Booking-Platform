@@ -3,6 +3,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { BookingStatus, Prisma } from '../../generated/prisma/client';
 import { EventAccessService } from '../events/event-access.service';
 import { bookingClock } from './booking-clock';
+import { lockBooking } from './lock-booking';
 import { releaseBookingHold } from './release-booking-hold';
 
 type BookingTarget = { id: string; eventId: string };
@@ -26,13 +27,7 @@ export class BookingReleaseService {
   private release({ id, eventId }: BookingTarget, userId?: string): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       await this.events.lockForBooking(tx, eventId);
-      const scope = userId ? Prisma.sql`AND user_id = ${userId}::uuid` : Prisma.empty;
-      const contention = userId ? Prisma.empty : Prisma.sql`SKIP LOCKED`;
-      const [booking] = await tx.$queryRaw<{ status: BookingStatus; expiresAt: Date }[]>`
-        SELECT status::text AS status, expires_at AS "expiresAt"
-        FROM bookings WHERE id = ${id}::uuid AND event_id = ${eventId}::uuid ${scope}
-        FOR UPDATE ${contention}
-      `;
+      const booking = await lockBooking(tx, id, eventId, { userId, skipLocked: !userId });
       if (!booking) {
         if (userId) throw new NotFoundException('Booking not found');
         return false;

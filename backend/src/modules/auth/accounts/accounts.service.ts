@@ -36,7 +36,8 @@ export class AccountsService {
       await lockUser(tx, candidate.id);
       const user = await tx.user.findUnique({ where: { id: candidate.id }, select: { status: true, emailVerifiedAt: true } });
       if (!user || user.status !== UserStatus.ACTIVE) return;
-      if (Boolean(user.emailVerifiedAt) !== (purpose === VerificationPurpose.RESET_PASSWORD)) return;
+      const needsVerification = purpose === VerificationPurpose.VERIFY_EMAIL;
+      if (needsVerification ? user.emailVerifiedAt !== null : user.emailVerifiedAt === null) return;
 
       const now = new Date();
       await tx.verificationToken.updateMany({

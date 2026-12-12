@@ -194,7 +194,7 @@ npm --prefix backend run test:events
 
 Bộ kiểm thử dùng bucket S3Mock riêng và dọn bucket sau khi chạy. Nếu dùng cổng khác, đặt `EVENTRA_TEST_S3_PORT`.
 
-Ngày 2026-12-12, kiểm thử quản lý sự kiện pass 6/6 trên PostgreSQL và S3Mock. Các ca kiểm tra quyền organizer, CRUD, duyệt, tìm kiếm và phân trang, banner, khung bán, hoàn tất sự kiện, rollback khi hủy và chống tạo yêu cầu hoàn tiền trùng. S3Mock giữ được tệp thử nghiệm sau khi khởi động lại. Bộ kiểm thử Foundation, xác thực và database cũng pass. Prisma adapter báo cảnh báo deprecation khi nạp các quan hệ song song trên cùng kết nối. Dự án hiện dùng `pg` 8 và các truy vấn đã qua kiểm thử.
+Ngày 2026-12-12, kiểm thử quản lý sự kiện pass 6/6 trên PostgreSQL và S3Mock. Các ca kiểm tra quyền organizer, CRUD, duyệt, tìm kiếm và phân trang, banner, khung bán, hoàn tất sự kiện, rollback khi hủy và chống tạo yêu cầu hoàn tiền trùng. S3Mock giữ được tệp thử nghiệm sau khi khởi động lại. Cảnh báo Prisma adapter khi đọc danh sách được xử lý bằng cách chạy truy vấn danh sách và đếm qua pool, bỏ transaction đọc dùng chung một kết nối.
 
 ## Đặt vé Phase 05
 
