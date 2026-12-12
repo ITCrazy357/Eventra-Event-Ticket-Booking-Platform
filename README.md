@@ -20,6 +20,7 @@ Eventra/
 │   │   │   ├── events/         # Sự kiện, duyệt, banner và hạng vé
 │   │   │   ├── bookings/       # Giữ vé, lịch sử, hủy và job hết hạn
 │   │   │   ├── payments/       # VNPay Sandbox, IPN và đối soát
+│   │   │   ├── tickets/        # Phát hành vé QR, email và check-in
 │   │   │   └── health/         # Liveness và readiness
 │   │   ├── common/http/       # Xử lý lỗi và định dạng phản hồi dùng chung
 │   │   ├── config/            # Kiểm tra biến môi trường
@@ -40,7 +41,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
 ```
 
-Dùng lệnh dưới đây để tạo secret một lần, rồi điền kết quả vào `AUTH_JWT_SECRET` trong `backend/.env`.
+Dùng lệnh dưới đây hai lần để tạo hai khóa riêng. Điền vào `AUTH_JWT_SECRET` và `TICKET_QR_SECRET` trong `backend/.env`. Nếu đã có `AUTH_JWT_SECRET`, chỉ tạo thêm khóa QR. Giữ khóa QR ổn định để tải lại ảnh của các vé đã phát hành.
 
 ```powershell
 node -p "require('node:crypto').randomBytes(32).toString('hex')"
@@ -240,7 +241,7 @@ Ngày 2026-12-12, 6/6 ca đặt vé và 27/27 kiểm thử hồi quy pass. Các 
 | `GET /api/v1/payments/vnpay/return` | Xác minh chữ ký và đọc trạng thái trong database để hiển thị kết quả. |
 | `GET /api/v1/admin/payments/{review,refund-requests}` | Quản trị viên xem khoản cần đối soát và yêu cầu hoàn tiền đang chờ. |
 
-Giá lấy từ booking và được nhân 100 khi gửi VNPay. Đơn thanh toán qua VNPay cần tối thiểu 5.000 VND. IPN xác minh HMAC SHA-512, mã merchant, mã giao dịch và số tiền. Giao dịch thành công hợp lệ trước hạn chuyển booking sang `CONFIRMED`, chuyển tồn kho `reserved` sang `sold` và ghi một bản ghi `BOOKING_CONFIRMED` trong outbox. Phase 07 dùng bản ghi này để phát hành vé QR. [VNPay FAQ](https://sandbox.vnpayment.vn/apis/docs/faqs/) · [Đặc tả IPN](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html)
+Giá lấy từ booking và được nhân 100 khi gửi VNPay. Đơn thanh toán qua VNPay cần tối thiểu 5.000 VND. IPN xác minh HMAC SHA-512, mã merchant, mã giao dịch và số tiền. Giao dịch thành công hợp lệ trước hạn chuyển booking sang `CONFIRMED`, chuyển tồn kho `reserved` sang `sold` và ghi một bản ghi `BOOKING_CONFIRMED` trong outbox. Job phát hành vé QR xử lý bản ghi này. [VNPay FAQ](https://sandbox.vnpayment.vn/apis/docs/faqs/) · [Đặc tả IPN](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html)
 
 Khoản thanh toán được ghi nhận sau hạn hoặc sau khi đơn đã hủy được đưa vào hàng hoàn tiền. Hệ thống giữ nguyên trạng thái và tồn kho của đơn đã hết hạn hoặc đã hủy. Khi IPN đến sau hạn mà cron chưa chạy, IPN giải phóng lượt giữ hết hạn trong cùng giao dịch. Khoản thu lần hai cho đơn đã thanh toán chỉ tạo thêm yêu cầu hoàn tiền. Các kết quả VNPay có dấu hiệu sai lệch hoặc nghi ngờ được ghi `REVIEW_REQUIRED` để đối soát. Thao tác hoàn tiền trên VNPay do quản trị viên xử lý theo quyền merchant Sandbox. [Mã trạng thái VNPay](https://sandbox.vnpayment.vn/apis/docs/bang-ma-loi/)
 
@@ -258,6 +259,39 @@ npm --prefix backend run test:payments
 ```
 
 Ngày 2026-12-12, 8/8 ca thanh toán và 33/33 kiểm thử hồi quy pass trên PostgreSQL với callback VNPay có chữ ký thử nghiệm. Kiểm thử xác nhận Return URL giữ nguyên dữ liệu, IPN lặp chỉ xác nhận một lần, thanh toán đến muộn giữ nguyên phần tồn kho đã cấp lại, và lỗi khi chuyển tồn kho rollback cả booking lẫn payment. Bộ test cũng kiểm tra giao dịch cần đối soát và IPN chạy cùng lúc với hủy sự kiện.
+
+## Vé QR và check-in Phase 07
+
+Job chạy mỗi 10 giây để phát hành vé cho booking có khoản thanh toán đã áp dụng. Mỗi suất vé ứng với một cặp `booking_item_id`, `sequence`. Job ghi yêu cầu gửi email khi phát hành đủ vé. Đơn có tối đa 20 vé nhận ảnh QR đính kèm. Đơn lớn hơn nhận email xác nhận và lấy ảnh qua API vé. Nếu SMTP lỗi, job thử lại sau 60 giây. Người dùng có thể nhận email trùng nếu tiến trình dừng sau khi SMTP nhận thư và trước khi database ghi nhận hoàn tất. Các lần gửi lại dùng cùng vé.
+
+Ảnh QR mã hóa token được tạo từ ID vé và `TICKET_QR_SECRET` bằng HMAC SHA-256. Database lưu hash để tra cứu khi quét. Giữ token và ảnh QR riêng tư. [Thư viện QRCode](https://github.com/soldair/node-qrcode) · [Nodemailer attachments](https://nodemailer.com/message/attachments)
+
+Các endpoint dưới đây yêu cầu Bearer token, với tiền tố `/api/v1`.
+
+| Endpoint | Nội dung |
+| --- | --- |
+| `GET /tickets` | Liệt kê vé của tài khoản hiện tại, hỗ trợ `page` và `limit`. |
+| `GET /tickets/:id/qr` | Chủ vé tải ảnh PNG của vé còn hiệu lực. |
+| `GET /organizers/:organizerId/events/:eventId/staff` | Người quản lý organizer xem danh sách staff đã phân công. |
+| `PUT` hoặc `DELETE /organizers/:organizerId/events/:eventId/staff/:staffId` | Phân công hoặc gỡ phân công staff cho sự kiện. |
+| `POST /events/:eventId/check-ins` | Staff gửi JSON có `token` đọc từ QR. Nếu thành công, API trả `201` với mã vé, staff và thời điểm check-in. |
+
+Staff cần tài khoản đã xác thực, vai trò `STAFF`, membership `STAFF` trong organizer và phân công vào đúng sự kiện. Với sự kiện `ON_SALE`, cửa sổ check-in mở 2 giờ trước giờ bắt đầu và đóng vào giờ kết thúc. Mỗi lần quét thành công chuyển `ISSUED → USED` và tạo check-in cùng audit trong một giao dịch. Vé đã dùng, bị vô hiệu hóa hoặc thuộc đơn hết hiệu lực bị từ chối. Audit chỉ ghi kết quả và ID liên quan.
+
+### Kiểm thử vé QR
+
+Mở terminal PowerShell riêng từ thư mục gốc khi PostgreSQL, Redis và Mailpit local đang chạy.
+
+```powershell
+docker compose exec -T postgres createdb -U eventra eventra_tickets_test
+$env:EVENTRA_TEST_DATABASE_URL = 'postgresql://eventra:eventra_local_only@127.0.0.1:5433/eventra_tickets_test'
+$env:DATABASE_URL = $env:EVENTRA_TEST_DATABASE_URL
+npm --prefix backend run db:migrate
+npm --prefix backend run db:seed
+npm --prefix backend run test:tickets
+```
+
+Ngày 2026-12-12, 7 ca vé QR và 41 bài hồi quy pass trên PostgreSQL với IPN có chữ ký thử nghiệm và Mailpit local. Hai lượt check-in đồng thời chỉ ghi một check-in. Vé `VOID` bị từ chối. Kiểm thử cũng xác nhận quyền xem vé, gửi lại email, phát hành từng lô và một lượt cron tự chạy. Kiểm tra migration trên database trống khớp schema Prisma.
 
 ## Thiết kế dữ liệu
 
