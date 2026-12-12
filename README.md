@@ -6,21 +6,23 @@ Backend đặt vé sự kiện theo hạng vé, xây dựng dưới dạng modul
 
 | Vị trí | Nội dung |
 | --- | --- |
-| `backend/` | API NestJS, mã nguồn, cấu hình Node.js và kiểm thử |
+| `backend/` | API NestJS, Prisma schema, migration, seed và kiểm thử |
 | `frontend/` | Thư mục dành cho ứng dụng web Eventra |
 | `compose.yaml` | PostgreSQL và Redis cho môi trường local |
 | `Eventra-Development-Roadmap/` | Lộ trình phát triển |
 | `Eventra-Database-Design/` | ERD, SQL và tài liệu thiết kế database |
 
-## Chạy Phase 01 trên máy local
+## Chạy Eventra trên máy local
 
-Cần Node.js 22 LTS, Git và Docker Desktop với Docker Compose. Chạy từ thư mục gốc Eventra trong PowerShell.
+Cần Node.js 22 LTS từ bản 22.12, Git và Docker Desktop với Docker Compose. Chạy từ thư mục gốc Eventra trong PowerShell.
 
 ```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
 npm --prefix backend ci
 docker compose up -d --wait
+npm --prefix backend run db:migrate
+npm --prefix backend run db:seed
 npm --prefix backend run start:dev
 ```
 
@@ -31,7 +33,7 @@ Mở [Swagger UI](http://127.0.0.1:3000/docs) hoặc [OpenAPI JSON](http://127.0
 | `GET /api/v1/health/live` | `200` khi API nhận được request |
 | `GET /api/v1/health/ready` | `200` khi PostgreSQL chạy được `SELECT 1` và Redis trả `PONG`. `503` kèm trạng thái từng dịch vụ khi một kết nối lỗi |
 
-API trả kết quả trong `data` và lỗi trong `error`. ConfigModule kiểm tra địa chỉ dịch vụ và cổng API ngay khi khởi động. Global ValidationPipe kiểm tra DTO và từ chối các trường ngoài DTO. PostgreSQL và Redis kết nối qua `pg` và `ioredis` cho health check. Prisma, migration và seed thuộc Phase 02.
+API trả kết quả trong `data` và lỗi trong `error`. ConfigModule kiểm tra địa chỉ dịch vụ và cổng API ngay khi khởi động. Global ValidationPipe kiểm tra DTO và từ chối các trường ngoài DTO. Prisma và PostgreSQL health check dùng chung một pool `pg`. Redis dùng `ioredis`.
 
 Compose đọc `.env` ở thư mục gốc. Backend đọc `backend/.env` khi chạy các lệnh npm ở trên. Cổng local của PostgreSQL và Redis mặc định là `5433` và `6380`. Khi đổi thông tin kết nối của Compose, cập nhật `DATABASE_URL` và `REDIS_URL` tương ứng trong `backend/.env`.
 
@@ -68,10 +70,4 @@ Ban đầu trình quản lý Node trên Windows chưa có phiên bản active. L
 
 [Roadmap phát triển](Eventra-Development-Roadmap/Eventra-Roadmap/README.md) định nghĩa 15 phase. [Thiết kế database](Eventra-Database-Design/Eventra-Database/README.md) nhóm SQL theo 13 mảng nghiệp vụ. Nhóm DB 01 là Auth/RBAC. Phase 01 của roadmap là nền tảng chạy ứng dụng.
 
-Phase 02 cần chốt schema MVP dựa trên [ERD](Eventra-Database-Design/Eventra-Database/docs/ERD.md) và [quy tắc nghiệp vụ của roadmap](Eventra-Development-Roadmap/Eventra-Roadmap/Business-Rules.md). Có ba điểm cần đối chiếu trước khi đưa SQL vào migration đầu tiên.
-
-- Roadmap chỉ bán theo hạng vé. Blueprint có thêm ghế gán, sơ đồ ghế, waiting room và promotion.
-- Roadmap có trạng thái sự kiện `ON_SALE` và booking `PENDING_PAYMENT`. Blueprint không có `ON_SALE` trong constraint của `events`, dùng `HELD` cho booking và gắn payment vào `orders`.
-- Roadmap mô tả `available + reserved + sold = capacity`. Blueprint lưu `held` và `sold`, rồi tính số vé khả dụng bằng `capacity - held - sold`.
-
-Các file SQL gốc được giữ làm tài liệu tham chiếu. Compose khởi tạo PostgreSQL trống cho đến bước migration.
+Phase 02 triển khai [ERD và quy tắc dữ liệu của MVP](backend/prisma/README.md). Schema Prisma áp dụng mô hình vé theo hạng và trạng thái từ roadmap. Dùng `db:migrate` để khởi tạo database ứng dụng. Các file SQL trong blueprint phục vụ việc tham khảo thiết kế trên cơ sở dữ liệu riêng.

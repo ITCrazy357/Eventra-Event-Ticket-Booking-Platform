@@ -1,0 +1,56 @@
+# Cơ sở dữ liệu MVP của Eventra
+
+Schema và migration trong thư mục này triển khai [Phase 02 của roadmap](../../Eventra-Development-Roadmap/Eventra-Roadmap/Phase-02.md). Blueprint database là tài liệu tham chiếu cho các phase sau. MVP bán vé theo hạng, mỗi sự kiện có một khung giờ và một địa điểm. Sơ đồ ghế, suất diễn, waiting room, khuyến mãi và outbox sẽ có schema riêng khi triển khai.
+
+## ERD
+
+```mermaid
+erDiagram
+    USER ||--o{ USER_ROLE : has
+    ROLE ||--o{ USER_ROLE : assigns
+    USER ||--o{ REFRESH_TOKEN : owns
+    USER ||--o{ VERIFICATION_TOKEN : owns
+    USER ||--o{ ORGANIZER : owns
+    USER ||--o{ ORGANIZER_MEMBER : joins
+    ORGANIZER ||--o{ ORGANIZER_MEMBER : has
+    ORGANIZER ||--o{ VENUE : manages
+    ORGANIZER ||--o{ EVENT : organizes
+    VENUE ||--o{ EVENT : hosts
+    CATEGORY ||--o{ EVENT : classifies
+    EVENT ||--o{ TICKET_TYPE : offers
+    TICKET_TYPE ||--o| TICKET_INVENTORY : tracks
+    USER ||--o{ BOOKING : makes
+    EVENT ||--o{ BOOKING : receives
+    BOOKING ||--o{ BOOKING_ITEM : contains
+    TICKET_TYPE ||--o{ BOOKING_ITEM : priced_as
+    BOOKING ||--o{ PAYMENT : attempts
+    BOOKING_ITEM ||--o{ TICKET : issues
+    TICKET ||--o| CHECK_IN : admits
+    USER ||--o{ CHECK_IN : performs
+    USER o|--o{ AUDIT_LOG : acts
+    ORGANIZER o|--o{ AUDIT_LOG : scopes
+```
+
+## Giá, tồn kho và thời hạn giữ vé
+
+- Giá hiện tại nằm ở `ticket_types.price`. Khi đặt vé, giá chụp tại thời điểm đó được ghi vào `booking_items.unit_price` và tổng vào `bookings.total_amount` trong cùng transaction. Các số tiền là `bigint` theo đơn vị đồng VND. Khi trả về JSON, chuyển sang chuỗi thập phân để giữ nguyên độ chính xác.
+- `ticket_inventory` lưu `capacity`, `reserved` và `sold`. Tính số vé còn lại bằng `capacity - reserved - sold`. PostgreSQL từ chối số âm và tổng giữ cộng bán vượt sức chứa. Service tạo hạng vé và bản ghi tồn kho trong cùng transaction.
+- Booking mặc định ở `PENDING_PAYMENT`. PostgreSQL đặt `expires_at = created_at + 10 phút` và kiểm tra cả hai cột bằng `CHECK`. Các chuyển trạng thái giữ, xác nhận, hủy và hết hạn cập nhật booking cùng tồn kho trong một transaction. Thứ tự khóa là booking rồi tồn kho theo ID hạng vé. Worker hết hạn cần cập nhật có điều kiện theo trạng thái và thời điểm hết hạn để chạy lại an toàn.
+- FK ghép buộc địa điểm thuộc organizer của sự kiện và buộc hạng vé trong booking item thuộc cùng sự kiện với booking. Khóa duy nhất `(user_id, request_key)` hỗ trợ gửi lại yêu cầu đặt vé. Phase 05 sẽ kiểm tra payload của yêu cầu gửi lại và tổng tiền từ các dòng đặt vé.
+
+## Trạng thái nghiệp vụ
+
+| Đối tượng | Luồng |
+| --- | --- |
+| Event | `DRAFT → PENDING → PUBLISHED → ON_SALE → COMPLETED`. Có nhánh `REJECTED` và `CANCELLED`. |
+| Booking | `PENDING_PAYMENT → CONFIRMED`, `EXPIRED` hoặc `CANCELLED`. Khi hoàn tiền, `CONFIRMED → REFUND_PENDING → REFUNDED`. |
+| Payment | `PENDING → SUCCESS`, `FAILED` hoặc `LATE_SUCCESS`. Khoản đã thu có thể đi qua `REFUND_PENDING → REFUNDED`. |
+| Ticket | `ISSUED → USED` hoặc `VOID`. |
+
+Enum kiểm tra trạng thái hợp lệ. Service ở các phase nghiệp vụ sẽ kiểm tra trạng thái nguồn và đích trước khi cập nhật. Payment liên kết trực tiếp với booking. Partial unique index chỉ cho một payment có `applied_at` trên mỗi booking, kể cả khi khoản đã áp dụng được hoàn tiền. Khoản đến muộn được ghi riêng với `applied_at` rỗng để đối soát hoặc hoàn tiền. Check-in dùng `ticket_id` làm khóa chính để chặn ghi nhận lần hai. Service kiểm tra quyền staff và trạng thái vé trong cùng transaction.
+
+## Migration và dữ liệu nền
+
+Chạy `npm --prefix backend run db:migrate` từ thư mục gốc để áp dụng migration đã commit. Chạy `npm --prefix backend run db:seed` để thêm bốn vai trò và bốn danh mục. Seed giữ dữ liệu đã có khi chạy lại. Việc tạo tài khoản thuộc Phase 03.
+
+Migration Prisma là cách khởi tạo cơ sở dữ liệu ứng dụng. `CHECK` và partial unique index nằm trong SQL migration. Giữ các ràng buộc này khi tạo migration tiếp theo. `db:migrate` theo dõi lịch sử đã áp dụng, còn thay đổi schema đã triển khai được đưa vào migration mới. Bản migration đầu tiên chạy trong một transaction trên PostgreSQL trống. Nếu có lỗi SQL, PostgreSQL rollback phần DDL trong transaction.

@@ -1,0 +1,354 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+
+  @@map("user_status")
+}
+
+enum RoleName {
+  CUSTOMER
+  ORGANIZER
+  STAFF
+  ADMIN
+
+  @@map("role_name")
+}
+
+enum OrganizerMemberRole {
+  MANAGER
+  STAFF
+
+  @@map("organizer_member_role")
+}
+
+enum VerificationPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+
+  @@map("verification_purpose")
+}
+
+enum EventStatus {
+  DRAFT
+  PENDING
+  PUBLISHED
+  ON_SALE
+  COMPLETED
+  REJECTED
+  CANCELLED
+
+  @@map("event_status")
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  EXPIRED
+  CANCELLED
+  REFUND_PENDING
+  REFUNDED
+
+  @@map("booking_status")
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  LATE_SUCCESS
+  REFUND_PENDING
+  REFUNDED
+
+  @@map("payment_status")
+}
+
+enum TicketStatus {
+  ISSUED
+  USED
+  VOID
+
+  @@map("ticket_status")
+}
+
+model User {
+  id              String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email           String     @unique
+  passwordHash    String     @map("password_hash")
+  status          UserStatus @default(ACTIVE)
+  emailVerifiedAt DateTime?  @map("email_verified_at") @db.Timestamptz(3)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  roles                UserRole[]
+  ownedOrganizers      Organizer[]
+  organizerMemberships OrganizerMember[]
+  refreshTokens        RefreshToken[]
+  verificationTokens   VerificationToken[]
+  bookings             Booking[]
+  checkIns             CheckIn[]
+  auditLogs            AuditLog[]
+
+  @@map("users")
+}
+
+model Role {
+  name  RoleName   @id
+  users UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  userId   String   @map("user_id") @db.Uuid
+  roleName RoleName @map("role_name")
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role     Role     @relation(fields: [roleName], references: [name], onDelete: Restrict)
+
+  @@id([userId, roleName])
+  @@index([roleName])
+  @@map("user_roles")
+}
+
+model Organizer {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner     User              @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  members   OrganizerMember[]
+  venues    Venue[]
+  events    Event[]
+  auditLogs AuditLog[]
+
+  @@index([ownerId])
+  @@map("organizers")
+}
+
+model OrganizerMember {
+  organizerId String              @map("organizer_id") @db.Uuid
+  userId      String              @map("user_id") @db.Uuid
+  role        OrganizerMemberRole
+  organizer   Organizer           @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([organizerId, userId])
+  @@index([userId])
+  @@map("organizer_members")
+}
+
+model RefreshToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  familyId  String    @default(dbgenerated("gen_random_uuid()")) @map("family_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, familyId])
+  @@map("refresh_tokens")
+}
+
+model VerificationToken {
+  id        String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String              @map("user_id") @db.Uuid
+  tokenHash String              @unique @map("token_hash")
+  purpose   VerificationPurpose
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime            @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime?           @map("used_at") @db.Timestamptz(3)
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@map("verification_tokens")
+}
+
+model Venue {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId String    @map("organizer_id") @db.Uuid
+  name        String
+  address     String
+  timezone    String    @default("Asia/Ho_Chi_Minh")
+  organizer   Organizer @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  events      Event[]
+
+  @@unique([id, organizerId])
+  @@index([organizerId])
+  @@map("venues")
+}
+
+model Category {
+  id     String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name   String  @unique
+  slug   String  @unique
+  events Event[]
+
+  @@map("categories")
+}
+
+model Event {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId String      @map("organizer_id") @db.Uuid
+  venueId     String      @map("venue_id") @db.Uuid
+  categoryId  String      @map("category_id") @db.Uuid
+  title       String
+  slug        String      @unique
+  description String?
+  bannerKey   String?     @map("banner_key")
+  status      EventStatus @default(DRAFT)
+  startsAt    DateTime    @map("starts_at") @db.Timestamptz(3)
+  endsAt      DateTime    @map("ends_at") @db.Timestamptz(3)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organizer   Organizer    @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  venue       Venue        @relation(fields: [venueId, organizerId], references: [id, organizerId], onDelete: Restrict)
+  category    Category     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  ticketTypes TicketType[]
+  bookings    Booking[]
+
+  @@index([organizerId])
+  @@index([venueId, organizerId])
+  @@index([categoryId, status, startsAt])
+  @@map("events")
+}
+
+model TicketType {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId      String   @map("event_id") @db.Uuid
+  name         String
+  price        BigInt
+  saleStartsAt DateTime @map("sale_starts_at") @db.Timestamptz(3)
+  saleEndsAt   DateTime @map("sale_ends_at") @db.Timestamptz(3)
+  maxPerOrder  Int      @default(4) @map("max_per_order")
+
+  event        Event            @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  inventory    TicketInventory?
+  bookingItems BookingItem[]
+
+  @@unique([id, eventId])
+  @@unique([eventId, name])
+  @@map("ticket_types")
+}
+
+model TicketInventory {
+  ticketTypeId String     @id @map("ticket_type_id") @db.Uuid
+  capacity     Int
+  reserved     Int        @default(0)
+  sold         Int        @default(0)
+  ticketType   TicketType @relation(fields: [ticketTypeId], references: [id], onDelete: Restrict)
+
+  @@map("ticket_inventory")
+}
+
+model Booking {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  eventId     String        @map("event_id") @db.Uuid
+  requestKey  String        @map("request_key")
+  status      BookingStatus @default(PENDING_PAYMENT)
+  totalAmount BigInt        @map("total_amount")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime      @default(dbgenerated("(now() + '00:10:00'::interval)")) @map("expires_at") @db.Timestamptz(3)
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  event    Event         @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  items    BookingItem[]
+  payments Payment[]
+
+  @@unique([id, eventId])
+  @@unique([userId, requestKey])
+  @@index([userId, createdAt])
+  @@index([eventId])
+  @@index([status, expiresAt])
+  @@map("bookings")
+}
+
+model BookingItem {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId    String     @map("booking_id") @db.Uuid
+  eventId      String     @map("event_id") @db.Uuid
+  ticketTypeId String     @map("ticket_type_id") @db.Uuid
+  quantity     Int
+  unitPrice    BigInt     @map("unit_price")
+  booking      Booking    @relation(fields: [bookingId, eventId], references: [id, eventId], onDelete: Restrict)
+  ticketType   TicketType @relation(fields: [ticketTypeId, eventId], references: [id, eventId], onDelete: Restrict)
+  tickets      Ticket[]
+
+  @@unique([bookingId, ticketTypeId])
+  @@index([ticketTypeId, eventId])
+  @@map("booking_items")
+}
+
+model Payment {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId         String        @map("booking_id") @db.Uuid
+  provider          String
+  merchantReference String        @unique @map("merchant_reference")
+  providerPaymentId String?       @map("provider_payment_id")
+  amount            BigInt
+  status            PaymentStatus @default(PENDING)
+  paidAt            DateTime?     @map("paid_at") @db.Timestamptz(3)
+  appliedAt         DateTime?     @map("applied_at") @db.Timestamptz(3)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  booking           Booking       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, providerPaymentId])
+  @@index([bookingId])
+  @@map("payments")
+}
+
+model Ticket {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingItemId String       @map("booking_item_id") @db.Uuid
+  sequence      Int
+  qrTokenHash   String       @unique @map("qr_token_hash")
+  status        TicketStatus @default(ISSUED)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  bookingItem   BookingItem  @relation(fields: [bookingItemId], references: [id], onDelete: Restrict)
+  checkIn       CheckIn?
+
+  @@unique([bookingItemId, sequence])
+  @@map("tickets")
+}
+
+model CheckIn {
+  ticketId    String   @id @map("ticket_id") @db.Uuid
+  staffId     String   @map("staff_id") @db.Uuid
+  checkedInAt DateTime @default(now()) @map("checked_in_at") @db.Timestamptz(3)
+  ticket      Ticket   @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  staff       User     @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@index([staffId])
+  @@map("check_ins")
+}
+
+model AuditLog {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId     String?  @map("actor_id") @db.Uuid
+  organizerId String?  @map("organizer_id") @db.Uuid
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id") @db.Uuid
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor     User?      @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  organizer Organizer? @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+
+  @@index([actorId])
+  @@index([organizerId, createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@map("audit_logs")
+}

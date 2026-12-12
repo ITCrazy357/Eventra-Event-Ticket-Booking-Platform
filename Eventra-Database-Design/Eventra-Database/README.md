@@ -2,6 +2,8 @@
 
 PostgreSQL 16+, NestJS, Prisma, Redis, BullMQ. Thiết kế modular monolith.
 
+Ứng dụng Eventra khởi tạo database qua [migration Prisma của MVP](../../backend/prisma/README.md). Hướng dẫn dưới đây dành cho việc thử blueprint trên database riêng.
+
 ## Cài đặt
 `docker compose up -d`
 

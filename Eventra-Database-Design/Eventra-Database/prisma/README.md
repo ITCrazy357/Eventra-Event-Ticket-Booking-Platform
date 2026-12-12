@@ -1,2 +1,2 @@
 # Prisma integration
-Sau khi chạy SQL trên DB local, trong NestJS project đã cài Prisma CLI/client tương thích, cấu hình DATABASE_URL=postgresql://eventra:eventra_local_only@localhost:5432/eventra. Chạy `npx prisma db pull` rồi `npx prisma generate`. Với Prisma 7 cấu hình datasource trong prisma.config.ts theo phiên bản đang dùng. Baseline migration theo SQL gốc, đánh dấu đã áp dụng bằng migrate resolve nếu chuyển sang Prisma Migrate. Giữ partial index và CHECK bằng SQL migration thủ công. Không có schema.prisma tạo sẵn vì chưa introspect DB thực tế.
+Xem [tích hợp Prisma của Eventra](../../../backend/prisma/README.md) để dùng schema MVP, migration và seed. Các file SQL đi kèm blueprint dùng cho việc tham chiếu hoặc thử nghiệm trên database riêng.

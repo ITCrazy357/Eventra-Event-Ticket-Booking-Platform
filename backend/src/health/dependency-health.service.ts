@@ -6,8 +6,8 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import Redis from "ioredis";
-import { Pool } from "pg";
 import type { Environment } from "../config/environment";
+import { PrismaService } from "../database/prisma.service";
 
 type DependencyStatus = "up" | "down";
 
@@ -21,20 +21,12 @@ const CHECK_TIMEOUT_MS = 1_000;
 @Injectable()
 export class DependencyHealthService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DependencyHealthService.name);
-  private readonly postgres: Pool;
   private readonly redis: Redis;
 
-  constructor(config: ConfigService<Environment, true>) {
-    this.postgres = new Pool({
-      connectionString: config.get("DATABASE_URL", { infer: true }),
-      connectionTimeoutMillis: CHECK_TIMEOUT_MS,
-      query_timeout: CHECK_TIMEOUT_MS,
-      max: 2,
-    });
-    this.postgres.on("error", () =>
-      this.logger.warn("An idle PostgreSQL connection was lost"),
-    );
-
+  constructor(
+    config: ConfigService<Environment, true>,
+    private readonly postgres: PrismaService,
+  ) {
     this.redis = new Redis(config.get("REDIS_URL", { infer: true }), {
       lazyConnect: true,
       enableOfflineQueue: false,
@@ -50,14 +42,13 @@ export class DependencyHealthService implements OnModuleInit, OnModuleDestroy {
       .catch(() => this.logger.warn("Initial Redis connection failed"));
   }
 
-  async onModuleDestroy(): Promise<void> {
+  onModuleDestroy(): void {
     this.redis.disconnect();
-    await this.postgres.end();
   }
 
   async check(): Promise<DependencyChecks> {
     const [postgres, redis] = await Promise.allSettled([
-      this.postgres.query("SELECT 1"),
+      this.postgres.checkConnection(),
       this.redis.ping(),
     ]);
 
