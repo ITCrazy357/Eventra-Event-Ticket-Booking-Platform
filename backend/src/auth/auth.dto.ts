@@ -17,6 +17,20 @@ export class RegisterDto extends EmailDto {
   password!: string;
 }
 
+export class LoginDto extends EmailDto {
+  @ApiProperty({ format: 'password', writeOnly: true, minLength: 1, maxLength: 128 })
+  @IsString()
+  @Length(1, 128)
+  password!: string;
+}
+
+export class RefreshDto {
+  @ApiProperty({ writeOnly: true, minLength: 43, maxLength: 43 })
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{43}$/)
+  refreshToken!: string;
+}
+
 export class ActionTokenDto {
   @ApiProperty({ writeOnly: true, description: 'Single-use token received by email', minLength: 43, maxLength: 43 })
   @IsString()

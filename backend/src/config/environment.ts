@@ -5,6 +5,7 @@ export interface Environment {
   PORT: number;
   DATABASE_URL: string;
   REDIS_URL: string;
+  AUTH_JWT_SECRET: string;
   SMTP_HOST: string;
   SMTP_PORT: number;
   SMTP_SECURE: boolean;
@@ -22,6 +23,7 @@ const environmentSchema = Joi.object<Environment>({
   REDIS_URL: Joi.string()
     .uri({ scheme: ["redis", "rediss"] })
     .required(),
+  AUTH_JWT_SECRET: Joi.string().min(32).max(256).required(),
   SMTP_HOST: Joi.string().hostname().default("127.0.0.1"),
   SMTP_PORT: Joi.number().integer().port().min(1).default(1026),
   SMTP_SECURE: Joi.boolean().default(false),

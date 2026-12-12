@@ -18,6 +18,7 @@ export function configureApp(app: INestApplication): void {
     .setTitle('Eventra API')
     .setDescription('Event ticket booking platform')
     .setVersion('1')
+    .addBearerAuth()
     .build();
 
   SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, swagger));
