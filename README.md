@@ -15,18 +15,21 @@ Eventra/
 │   │   │   │   ├── sessions/   # Đăng nhập, refresh token, đăng xuất
 │   │   │   │   └── access/     # JWT, guard và vai trò
 │   │   │   ├── organizers/     # Quyền truy cập organizer
+│   │   │   ├── categories/     # Danh mục sự kiện
+│   │   │   ├── venues/         # Địa điểm theo organizer
+│   │   │   ├── events/         # Sự kiện, duyệt, banner và hạng vé
 │   │   │   └── health/         # Liveness và readiness
 │   │   ├── common/http/       # Xử lý lỗi và định dạng phản hồi dùng chung
 │   │   ├── config/            # Kiểm tra biến môi trường
 │   │   └── database/          # Prisma service, kết nối và seed
 │   └── test/                  # Kiểm thử API và tích hợp database
 ├── frontend/                   # Ứng dụng web
-└── compose.yaml                 # PostgreSQL, Redis và Mailpit local
+└── compose.yaml                 # PostgreSQL, Redis, Mailpit và S3Mock local
 ```
 
 Mỗi module giữ controller, service và DTO thuộc cùng nghiệp vụ. `app.module.ts` lắp ghép các module, còn `configure-app.ts` cấu hình HTTP dùng chung. Khi một module cần provider từ module khác, khai báo dependency qua `imports` và `exports` của NestJS. Ví dụ `organizers` dùng guard do `auth` cung cấp. [NestJS Feature Modules](https://docs.nestjs.com/modules#feature-modules)
 
-Các nghiệp vụ Event, Booking và Payment sẽ có module riêng dưới `backend/src/modules/` khi triển khai.
+Booking và Payment sẽ có module riêng dưới `backend/src/modules/` khi triển khai.
 
 ## Chạy Eventra trên máy local
 
@@ -66,7 +69,9 @@ Compose đọc `.env` ở thư mục gốc. Backend đọc `backend/.env` khi ch
 
 Mailpit local dùng cổng SMTP `1026` và [giao diện đọc email](http://127.0.0.1:8026). Khi đổi `MAILPIT_SMTP_PORT`, cập nhật `SMTP_PORT` của backend. Cấu hình SMTP hỗ trợ `SMTP_USER`, `SMTP_PASSWORD` và `SMTP_SECURE`. SMTP có tài khoản yêu cầu TLS khi kết nối.
 
-Dừng stack bằng `docker compose down`. Volume PostgreSQL được giữ lại để dùng cho lần chạy tiếp theo.
+S3Mock local dùng `http://127.0.0.1:9095` và bucket `eventra-media` theo mặc định. Cập nhật `S3_ENDPOINT` và `S3_BUCKET` của backend nếu đổi `S3MOCK_PORT` hoặc `S3MOCK_BUCKET`. Nếu đã có `backend/.env` từ phase trước, thêm các biến `S3_*` từ `backend/.env.example`. [S3Mock](https://github.com/adobe/S3Mock)
+
+Dừng stack bằng `docker compose down`. Volume PostgreSQL và S3Mock dùng lại được ở lần chạy tiếp theo.
 
 ## Kiểm thử Foundation
 
@@ -152,6 +157,44 @@ npm --prefix backend run test:auth
 Test gửi email đến Mailpit local và tạo tài khoản cùng organizer trong database test. Nếu đổi cổng Mailpit, đặt `EVENTRA_TEST_SMTP_PORT` và `EVENTRA_TEST_MAILPIT_PORT` cho bộ test.
 
 Ngày 2026-12-12, 7/7 test xác thực pass trên PostgreSQL và Mailpit. Các ca gồm xác thực email một lần, JWT và refresh hết hạn trả `401`, refresh đồng thời, logout, đặt lại mật khẩu, truy cập chéo organizer trả `403` và giới hạn yêu cầu trả `429`. Toàn bộ test Foundation và database cũng pass. Lần audit runtime đầu báo cảnh báo cho Nodemailer và Effect qua Prisma. Sau khi cập nhật Nodemailer và ghim bản vá Effect cho Prisma, `npm audit --omit=dev` báo 0 lỗ hổng. [Nodemailer releases](https://github.com/nodemailer/nodemailer/releases) · [Advisory của Effect](https://github.com/advisories/GHSA-7589-6fvf-x4pw)
+
+## Quản lý sự kiện Phase 04
+
+Các đường dẫn dưới đây dùng tiền tố `/api/v1`. Quản trị viên có quyền sửa danh mục và duyệt sự kiện. Chủ organizer và thành viên `MANAGER` có vai trò `ORGANIZER` quản lý sự kiện, địa điểm và hạng vé trong organizer của mình.
+
+Tài khoản mới nhận vai trò `CUSTOMER`. Khi thử trên local, gán vai trò `ADMIN` hoặc `ORGANIZER` cho tài khoản đã xác thực trong `user_roles`. Tạo bản ghi `organizers` với `owner_id` là ID tài khoản phụ trách. Bộ kiểm thử tự chuẩn bị các tài khoản và organizer riêng.
+
+| Endpoint | Nội dung |
+| --- | --- |
+| `GET /events`, `GET /events/:slug` | Danh mục sự kiện đã công bố. Hỗ trợ `q`, `categoryId`, `status`, `from`, `to`, `page`, `limit`. Khoảng `from` và `to` lọc theo giờ bắt đầu. |
+| `/categories`, `/categories/:id` | Đọc công khai, tạo, sửa và xóa qua tài khoản `ADMIN`. |
+| `/organizers/:organizerId/venues`, `/organizers/:organizerId/venues/:id` | Danh sách, chi tiết, tạo, sửa và xóa địa điểm theo organizer. |
+| `/organizers/:organizerId/events`, `/organizers/:organizerId/events/:eventId` | Danh sách, chi tiết, tạo, sửa và xóa sự kiện theo organizer. |
+| `POST /organizers/:organizerId/events/:eventId/{submit,open-sales,complete,cancel}` | Gửi duyệt, mở bán, hoàn tất sau giờ kết thúc hoặc hủy trước giờ bắt đầu. |
+| `GET /admin/events`, `POST /admin/events/:eventId/review` | Danh sách chờ duyệt và quyết định `approve` hoặc `reject`. Từ chối yêu cầu `reason`. |
+| `/organizers/:organizerId/events/:eventId/ticket-types` | Tạo hạng vé bằng `POST`. Sửa hoặc xóa theo ID hạng vé. Chi tiết sự kiện trả danh sách các hạng vé. |
+| `PUT /organizers/:organizerId/events/:eventId/banner` | Gửi multipart với trường `file`. API nhận PNG, JPEG hoặc WebP tối đa 2 MiB. Chi tiết sự kiện công khai trả `bannerUrl`. |
+
+Sửa hoặc xóa sự kiện và hạng vé ở trạng thái `DRAFT` hoặc `REJECTED`. Sự kiện gửi duyệt cần thời điểm bắt đầu trong tương lai và ít nhất một hạng vé có sức chứa cùng khung bán còn hiệu lực. Dùng chuỗi số nguyên VND cho `price` và giờ ISO 8601 có múi giờ cho các mốc thời gian. Giờ kết thúc bán muộn nhất là giờ bắt đầu sự kiện. `canBook` chỉ là thông tin hiển thị từ thời điểm kiểm tra. Phase 05 sẽ kiểm tra lại trạng thái, thời gian và tồn kho trong giao dịch giữ vé.
+
+Hủy sự kiện giải phóng vé đang giữ, thu hồi vé đã phát hành còn hiệu lực, và tạo một `refund_requests` cho mỗi khoản thanh toán đã áp dụng cần hoàn. PostgreSQL thực hiện các thay đổi trong cùng giao dịch. Nếu tồn kho hoặc thanh toán cần đối soát, API trả `409` và rollback. Bước thực hiện hoàn tiền qua gateway thuộc Phase 06.
+
+### Kiểm thử quản lý sự kiện
+
+Mở terminal PowerShell riêng khi PostgreSQL và S3Mock local đang chạy. Dùng database test riêng để kiểm tra API, phân quyền và ghi dữ liệu.
+
+```powershell
+docker compose exec -T postgres createdb -U eventra eventra_events_test
+$env:EVENTRA_TEST_DATABASE_URL = 'postgresql://eventra:eventra_local_only@127.0.0.1:5433/eventra_events_test'
+$env:DATABASE_URL = $env:EVENTRA_TEST_DATABASE_URL
+npm --prefix backend run db:migrate
+npm --prefix backend run db:seed
+npm --prefix backend run test:events
+```
+
+Bộ kiểm thử dùng bucket S3Mock riêng và dọn bucket sau khi chạy. Nếu dùng cổng khác, đặt `EVENTRA_TEST_S3_PORT`.
+
+Ngày 2026-12-12, kiểm thử quản lý sự kiện pass 6/6 trên PostgreSQL và S3Mock. Các ca kiểm tra quyền organizer, CRUD, duyệt, tìm kiếm và phân trang, banner, khung bán, hoàn tất sự kiện, rollback khi hủy và chống tạo yêu cầu hoàn tiền trùng. S3Mock giữ được tệp thử nghiệm sau khi khởi động lại. Bộ kiểm thử Foundation, xác thực và database cũng pass. Prisma adapter báo cảnh báo deprecation khi nạp các quan hệ song song trên cùng kết nối. Dự án hiện dùng `pg` 8 và các truy vấn đã qua kiểm thử.
 
 ## Thiết kế dữ liệu
 
