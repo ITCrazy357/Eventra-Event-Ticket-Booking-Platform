@@ -10,6 +10,7 @@ import { AccountsService } from './accounts.service';
 import { ACCESS_TOKEN_AUDIENCE, ACCESS_TOKEN_ISSUER, ACCESS_TOKEN_TTL_SECONDS, AccessTokenGuard } from './access-token';
 import { AccessTokenStrategy } from './access-token.strategy';
 import { AuthMailService } from './auth-mail.service';
+import { RolesGuard } from './roles.guard';
 import { SessionsController } from './sessions.controller';
 import { SessionsService } from './sessions.service';
 
@@ -32,7 +33,7 @@ import { SessionsService } from './sessions.service';
     }),
   ],
   controllers: [AccountsController, SessionsController],
-  providers: [AccountsService, AuthMailService, SessionsService, AccessTokenGuard, AccessTokenStrategy],
-  exports: [AccessTokenGuard],
+  providers: [AccountsService, AuthMailService, SessionsService, AccessTokenGuard, AccessTokenStrategy, RolesGuard],
+  exports: [AccessTokenGuard, RolesGuard],
 })
 export class AuthModule {}

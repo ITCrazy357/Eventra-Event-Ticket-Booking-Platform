@@ -19,6 +19,17 @@ Cần Node.js 22 LTS từ bản 22.12, Git và Docker Desktop với Docker Compo
 ```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
+```
+
+Dùng lệnh dưới đây để tạo secret một lần, rồi điền kết quả vào `AUTH_JWT_SECRET` trong `backend/.env`.
+
+```powershell
+node -p "require('node:crypto').randomBytes(32).toString('hex')"
+```
+
+Khởi động các dịch vụ và API từ thư mục gốc.
+
+```powershell
 npm --prefix backend ci
 docker compose up -d --wait
 npm --prefix backend run db:migrate
@@ -36,6 +47,8 @@ Mở [Swagger UI](http://127.0.0.1:3000/docs) hoặc [OpenAPI JSON](http://127.0
 API trả kết quả trong `data` và lỗi trong `error`. ConfigModule kiểm tra địa chỉ dịch vụ và cổng API ngay khi khởi động. Global ValidationPipe kiểm tra DTO và từ chối các trường ngoài DTO. Prisma và PostgreSQL health check dùng chung một pool `pg`. Redis dùng `ioredis`.
 
 Compose đọc `.env` ở thư mục gốc. Backend đọc `backend/.env` khi chạy các lệnh npm ở trên. Cổng local của PostgreSQL và Redis mặc định là `5433` và `6380`. Khi đổi thông tin kết nối của Compose, cập nhật `DATABASE_URL` và `REDIS_URL` tương ứng trong `backend/.env`.
+
+Mailpit local dùng cổng SMTP `1026` và [giao diện đọc email](http://127.0.0.1:8026). Khi đổi `MAILPIT_SMTP_PORT`, cập nhật `SMTP_PORT` của backend. Cấu hình SMTP hỗ trợ `SMTP_USER`, `SMTP_PASSWORD` và `SMTP_SECURE`. SMTP có tài khoản yêu cầu TLS khi kết nối.
 
 Dừng stack bằng `docker compose down`. Volume PostgreSQL được giữ lại để dùng cho lần chạy tiếp theo.
 
@@ -87,6 +100,42 @@ Kiểm thử chạy seed hai lần trên database test. Các fixture kiểm tra 
 | Giá, tồn kho và thời hạn giữ | PostgreSQL chặn số âm, vượt sức chứa và thời hạn khác 10 phút. Giá chụp vẫn giữ nguyên khi giá hạng vé thay đổi. |
 | Ràng buộc liên kết và chống trùng | Chặn hạng vé khác sự kiện, payment áp dụng lần hai và check-in trùng. Ghi được khoản thanh toán muộn để đối soát. |
 | Backend | 7/7 test Foundation pass. API local trả `200` ở Swagger và readiness. |
+
+## Xác thực Phase 03
+
+Các đường dẫn dưới đây dùng tiền tố `/api/v1`. Có thể thử trên [Swagger UI](http://127.0.0.1:3000/docs) và lấy mã từ [Mailpit](http://127.0.0.1:8026).
+
+| Endpoint | Nội dung |
+| --- | --- |
+| `POST /auth/register` | Gửi `email` và `password` để tạo tài khoản `CUSTOMER` và nhận mã xác thực. |
+| `POST /auth/resend-verification` | Gửi `email` để yêu cầu mã xác thực mới. |
+| `POST /auth/verify-email` | Gửi `token` nhận từ email. Thành công trả `204`. |
+| `POST /auth/login` | Gửi `email` và `password` để nhận `data.accessToken` và `data.refreshToken`. |
+| `POST /auth/refresh` | Gửi `refreshToken` để nhận cặp token mới. |
+| `GET /auth/me`, `POST /auth/logout` | Gửi `Authorization: Bearer <accessToken>` để xem tài khoản hoặc đóng phiên hiện tại. |
+| `POST /auth/forgot-password`, `POST /auth/reset-password` | Yêu cầu mã bằng `email`, rồi gửi `token` và `password` mới. Đặt lại thành công trả `204`. |
+| `GET /organizers/:organizerId` | Dùng Bearer token. `ORGANIZER` và `STAFF` cần quyền sở hữu hoặc thành viên tại organizer đích. `ADMIN` có quyền đọc các organizer. |
+
+Mật khẩu đăng ký và đặt lại dài 12–128 ký tự và được băm bằng Argon2id. Mã email dùng một lần trong 30 phút. API trả `202` chung cho yêu cầu đăng ký và gửi mã. Email được gửi nền qua SMTP, có thể yêu cầu gửi lại nếu chưa nhận được. Các endpoint xác thực công khai giới hạn số yêu cầu theo IP trên từng tiến trình API. [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP Forgot Password](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)
+
+Access token có hạn 15 phút. Refresh token được lưu dưới dạng băm, thay sau mỗi lần dùng và giữ hạn tối đa 30 ngày tính từ khi đăng nhập. Client cần gửi từng yêu cầu refresh theo thứ tự. Dùng lại refresh token đã bị thay sẽ thu hồi cả phiên. Đặt lại mật khẩu thu hồi mọi phiên của tài khoản. API đọc vai trò và trạng thái phiên từ PostgreSQL khi xác thực mỗi request được bảo vệ.
+
+### Kiểm thử xác thực
+
+Chạy từ thư mục gốc trong terminal test riêng, với các dịch vụ Compose đang hoạt động.
+
+```powershell
+docker compose exec -T postgres createdb -U eventra eventra_auth_test
+$env:EVENTRA_TEST_DATABASE_URL = 'postgresql://eventra:eventra_local_only@127.0.0.1:5433/eventra_auth_test'
+$env:DATABASE_URL = $env:EVENTRA_TEST_DATABASE_URL
+npm --prefix backend run db:migrate
+npm --prefix backend run db:seed
+npm --prefix backend run test:auth
+```
+
+Test gửi email đến Mailpit local và tạo tài khoản cùng organizer trong database test. Nếu đổi cổng Mailpit, đặt `EVENTRA_TEST_SMTP_PORT` và `EVENTRA_TEST_MAILPIT_PORT` cho bộ test.
+
+Ngày 2026-12-12, 7/7 test xác thực pass trên PostgreSQL và Mailpit. Các ca gồm xác thực email một lần, JWT và refresh hết hạn trả `401`, refresh đồng thời, logout, đặt lại mật khẩu, truy cập chéo organizer trả `403` và giới hạn yêu cầu trả `429`. Toàn bộ test Foundation và database cũng pass. Lần audit runtime đầu báo cảnh báo cho Nodemailer và Effect qua Prisma. Sau khi cập nhật Nodemailer và ghim bản vá Effect cho Prisma, `npm audit --omit=dev` báo 0 lỗ hổng. [Nodemailer releases](https://github.com/nodemailer/nodemailer/releases) · [Advisory của Effect](https://github.com/advisories/GHSA-7589-6fvf-x4pw)
 
 ## Roadmap và thiết kế dữ liệu
 

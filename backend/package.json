@@ -12,6 +12,7 @@
     "start:dev": "nest start --watch",
     "test": "npm run build && node --test test/*.test.cjs",
     "test:db": "npm run build && node --test test/database.integration.cjs",
+    "test:auth": "npm run build && node --test test/auth.integration.cjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "npm run build && prisma db seed"

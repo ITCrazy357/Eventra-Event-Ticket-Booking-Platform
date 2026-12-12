@@ -8,10 +8,10 @@
 
 ## Checklist triển khai
 
-- [ ] Đăng ký, đăng nhập, xác thực email, reset password
-- [ ] refresh token rotation, logout
-- [ ] CUSTOMER, ORGANIZER, STAFF, ADMIN
-- [ ] kiểm tra ownership
+- [x] Đăng ký, đăng nhập, xác thực email, reset password
+- [x] refresh token rotation, logout
+- [x] CUSTOMER, ORGANIZER, STAFF, ADMIN
+- [x] kiểm tra ownership
 
 ## Tiêu chí nghiệm thu
 
@@ -22,3 +22,5 @@ Test 401, 403, token hết hạn và truy cập tài nguyên người khác.
 - Commit và hướng dẫn chạy lại.
 - Test case, kết quả test và quyết định kỹ thuật.
 - Cập nhật README và ghi lại lỗi gặp phải.
+
+Xem [cách dùng API, quyết định kỹ thuật và kết quả kiểm thử](../../README.md#xác-thực-phase-03).
