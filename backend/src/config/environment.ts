@@ -17,6 +17,9 @@ export interface Environment {
   S3_ENDPOINT?: string;
   S3_ACCESS_KEY_ID?: string;
   S3_SECRET_ACCESS_KEY?: string;
+  VNPAY_TMN_CODE?: string;
+  VNPAY_HASH_SECRET?: string;
+  VNPAY_RETURN_URL?: string;
 }
 
 const environmentSchema = Joi.object<Environment>({
@@ -48,6 +51,9 @@ const environmentSchema = Joi.object<Environment>({
     then: Joi.required(),
     otherwise: Joi.forbidden(),
   }),
+  VNPAY_TMN_CODE: Joi.string().empty("").pattern(/^[A-Za-z0-9]{8}$/),
+  VNPAY_HASH_SECRET: Joi.string().empty("").max(256),
+  VNPAY_RETURN_URL: Joi.string().empty("").min(10).max(255).uri({ scheme: ["http", "https"] }),
 });
 
 export function validateEnvironment(raw: Record<string, unknown>): Environment {
@@ -73,6 +79,11 @@ export function validateEnvironment(raw: Record<string, unknown>): Environment {
     throw new Error(
       "REDIS_URL must include a host and may specify a numeric database index",
     );
+  }
+
+  const vnpay = [value.VNPAY_TMN_CODE, value.VNPAY_HASH_SECRET, value.VNPAY_RETURN_URL];
+  if (vnpay.some(Boolean) && !vnpay.every(Boolean)) {
+    throw new Error("Set VNPAY_TMN_CODE, VNPAY_HASH_SECRET and VNPAY_RETURN_URL together");
   }
 
   return value;

@@ -65,11 +65,18 @@ enum PaymentStatus {
   PENDING
   SUCCESS
   FAILED
+  REVIEW_REQUIRED
   LATE_SUCCESS
   REFUND_PENDING
   REFUNDED
 
   @@map("payment_status")
+}
+
+enum OutboxEventType {
+  BOOKING_CONFIRMED
+
+  @@map("outbox_event_type")
 }
 
 enum TicketStatus {
@@ -271,10 +278,11 @@ model Booking {
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   expiresAt   DateTime      @default(dbgenerated("(now() + '00:10:00'::interval)")) @map("expires_at") @db.Timestamptz(3)
 
-  user     User          @relation(fields: [userId], references: [id], onDelete: Restrict)
-  event    Event         @relation(fields: [eventId], references: [id], onDelete: Restrict)
-  items    BookingItem[]
-  payments Payment[]
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  items        BookingItem[]
+  payments     Payment[]
+  outboxEvents OutboxEvent[]
 
   @@unique([id, eventId])
   @@unique([userId, requestKey])
@@ -306,6 +314,9 @@ model Payment {
   provider          String
   merchantReference String         @unique @map("merchant_reference")
   providerPaymentId String?        @map("provider_payment_id")
+  requestIp         String?        @map("request_ip") @db.VarChar(45)
+  responseCode      String?        @map("response_code") @db.VarChar(2)
+  transactionStatus String?        @map("transaction_status") @db.VarChar(2)
   amount            BigInt
   status            PaymentStatus  @default(PENDING)
   paidAt            DateTime?      @map("paid_at") @db.Timestamptz(3)
@@ -317,6 +328,20 @@ model Payment {
   @@unique([provider, providerPaymentId])
   @@index([bookingId])
   @@map("payments")
+}
+
+model OutboxEvent {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  type        OutboxEventType
+  bookingId   String          @map("booking_id") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  processedAt DateTime?       @map("processed_at") @db.Timestamptz(3)
+  booking     Booking         @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  @@unique([type, bookingId])
+  @@index([type, processedAt, createdAt])
+  @@index([bookingId])
+  @@map("outbox_events")
 }
 
 model RefundRequest {

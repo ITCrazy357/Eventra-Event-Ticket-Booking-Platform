@@ -1,9 +1,9 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { releaseReservedTickets } from '../../database/ticket-reservations';
 import { BookingStatus, Prisma } from '../../generated/prisma/client';
 import { EventAccessService } from '../events/event-access.service';
 import { bookingClock } from './booking-clock';
+import { releaseBookingHold } from './release-booking-hold';
 
 type BookingTarget = { id: string; eventId: string };
 
@@ -52,17 +52,7 @@ export class BookingReleaseService {
       });
       if (settled) throw new ConflictException('A pending booking with an applied payment requires reconciliation');
 
-      const changed = await tx.booking.updateMany({
-        where: { id, status: BookingStatus.PENDING_PAYMENT, ...(expired && { expiresAt: { lte: now } }) },
-        data: { status: expired ? BookingStatus.EXPIRED : BookingStatus.CANCELLED },
-      });
-      if (changed.count !== 1) return false;
-
-      const items = await tx.bookingItem.findMany({
-        where: { bookingId: id }, orderBy: { ticketTypeId: 'asc' }, select: { ticketTypeId: true, quantity: true },
-      });
-      for (const { ticketTypeId, quantity } of items) await releaseReservedTickets(tx, ticketTypeId, quantity);
-      return true;
+      return releaseBookingHold(tx, id, expired ? BookingStatus.EXPIRED : BookingStatus.CANCELLED, now);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 }

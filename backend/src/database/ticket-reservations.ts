@@ -17,3 +17,11 @@ export async function releaseReservedTickets(tx: Prisma.TransactionClient, ticke
   });
   if (changed.count !== 1) throw new ConflictException('Reserved tickets require reconciliation');
 }
+
+export async function confirmReservedTickets(tx: Prisma.TransactionClient, ticketTypeId: string, quantity: number): Promise<void> {
+  const changed = await tx.ticketInventory.updateMany({
+    where: { ticketTypeId, reserved: { gte: quantity } },
+    data: { reserved: { decrement: quantity }, sold: { increment: quantity } },
+  });
+  if (changed.count !== 1) throw new ConflictException('Reserved tickets require reconciliation');
+}
