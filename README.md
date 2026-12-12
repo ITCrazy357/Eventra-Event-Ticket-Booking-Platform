@@ -19,6 +19,7 @@ Eventra/
 │   │   │   ├── venues/         # Địa điểm theo organizer
 │   │   │   ├── events/         # Sự kiện, duyệt, banner và hạng vé
 │   │   │   ├── bookings/       # Giữ vé, lịch sử, hủy và job hết hạn
+│   │   │   ├── payments/       # VNPay Sandbox, IPN và đối soát
 │   │   │   └── health/         # Liveness và readiness
 │   │   ├── common/http/       # Xử lý lỗi và định dạng phản hồi dùng chung
 │   │   ├── config/            # Kiểm tra biến môi trường
@@ -29,8 +30,6 @@ Eventra/
 ```
 
 Mỗi module giữ controller, service và DTO thuộc cùng nghiệp vụ. `app.module.ts` lắp ghép các module, còn `configure-app.ts` cấu hình HTTP dùng chung. Khi một module cần provider từ module khác, khai báo dependency qua `imports` và `exports` của NestJS. Ví dụ `organizers` dùng guard do `auth` cung cấp. [NestJS Feature Modules](https://docs.nestjs.com/modules#feature-modules)
-
-Payment sẽ có module riêng dưới `backend/src/modules/` khi triển khai.
 
 ## Chạy Eventra trên máy local
 
@@ -178,7 +177,7 @@ Tài khoản mới nhận vai trò `CUSTOMER`. Khi thử trên local, gán vai t
 
 Sửa hoặc xóa sự kiện và hạng vé ở trạng thái `DRAFT` hoặc `REJECTED`. Sự kiện gửi duyệt cần thời điểm bắt đầu trong tương lai và ít nhất một hạng vé có sức chứa cùng khung bán còn hiệu lực. Dùng chuỗi số nguyên VND cho `price` và giờ ISO 8601 có múi giờ cho các mốc thời gian. Giờ kết thúc bán muộn nhất là giờ bắt đầu sự kiện. `canBook` là thông tin hiển thị tại thời điểm đọc. API đặt vé kiểm tra lại trạng thái, thời gian và tồn kho trong giao dịch giữ vé.
 
-Hủy sự kiện giải phóng vé đang giữ, thu hồi vé đã phát hành còn hiệu lực, và tạo một `refund_requests` cho mỗi khoản thanh toán đã áp dụng cần hoàn. PostgreSQL thực hiện các thay đổi trong cùng giao dịch. Nếu tồn kho hoặc thanh toán cần đối soát, API trả `409` và rollback. Bước thực hiện hoàn tiền qua gateway thuộc Phase 06.
+Hủy sự kiện giải phóng vé đang giữ, thu hồi vé đã phát hành còn hiệu lực, và tạo một `refund_requests` cho mỗi khoản thanh toán đã áp dụng cần hoàn. PostgreSQL thực hiện các thay đổi trong cùng giao dịch. Nếu tồn kho hoặc thanh toán cần đối soát, API trả `409` và rollback. Phase 06 cho quản trị viên xem các yêu cầu để xử lý qua cổng VNPay theo quyền merchant.
 
 ### Kiểm thử quản lý sự kiện
 
@@ -228,6 +227,37 @@ npm --prefix backend run test:bookings
 ```
 
 Ngày 2026-12-12, 6/6 ca đặt vé và 27/27 kiểm thử hồi quy pass. Các ca xác nhận giá chụp, retry cùng key, rollback khi thiếu vé, giới hạn tồn kho khi đặt đồng thời, giờ bán kết thúc trong lúc chờ khóa, quyền xem đơn, và chống trả vé hai lần. Một lượt cron tự chạy đã chuyển đơn thử nghiệm sang `EXPIRED` và giải phóng số vé đang giữ. `npm audit --omit=dev` báo 0 lỗ hổng trong dependency runtime.
+
+## Thanh toán Phase 06
+
+Điền `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` và `VNPAY_RETURN_URL` từ merchant Sandbox vào `backend/.env`. Đặt Return URL tới `/api/v1/payments/vnpay/return` và đăng ký IPN HTTPS công khai tới `/api/v1/payments/vnpay/ipn` trên cổng merchant. Giá trị `VNPAY_RETURN_URL` và tài khoản Sandbox phải khớp cấu hình ở VNPay. Trong môi trường local dùng secret thử nghiệm, test tạo callback có chữ ký và gửi tới IPN của Eventra. [Đặc tả thanh toán VNPay](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html)
+
+| Endpoint | Nội dung |
+| --- | --- |
+| `POST /api/v1/bookings/:bookingId/payments/vnpay` | Chủ đơn đang còn lượt giữ vé nhận `paymentUrl` Sandbox. Gọi lại khi giao dịch còn chờ sẽ dùng cùng mã giao dịch. |
+| `GET /api/v1/bookings/:bookingId/payments` | Chủ đơn xem trạng thái giao dịch do Eventra lưu. |
+| `GET /api/v1/payments/vnpay/ipn` | Callback server-to-server. Trả JSON `RspCode` và `Message` theo VNPay. |
+| `GET /api/v1/payments/vnpay/return` | Xác minh chữ ký và đọc trạng thái trong database để hiển thị kết quả. |
+| `GET /api/v1/admin/payments/{review,refund-requests}` | Quản trị viên xem khoản cần đối soát và yêu cầu hoàn tiền đang chờ. |
+
+Giá lấy từ booking và được nhân 100 khi gửi VNPay. Đơn thanh toán qua VNPay cần tối thiểu 5.000 VND. IPN xác minh HMAC SHA-512, mã merchant, mã giao dịch và số tiền. Giao dịch thành công hợp lệ trước hạn chuyển booking sang `CONFIRMED`, chuyển tồn kho `reserved` sang `sold` và ghi một bản ghi `BOOKING_CONFIRMED` trong outbox. Phase 07 dùng bản ghi này để phát hành vé QR. [VNPay FAQ](https://sandbox.vnpayment.vn/apis/docs/faqs/) · [Đặc tả IPN](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html)
+
+Khoản thanh toán được ghi nhận sau hạn hoặc sau khi đơn đã hủy được đưa vào hàng hoàn tiền. Hệ thống giữ nguyên trạng thái và tồn kho của đơn đã hết hạn hoặc đã hủy. Khi IPN đến sau hạn mà cron chưa chạy, IPN giải phóng lượt giữ hết hạn trong cùng giao dịch. Khoản thu lần hai cho đơn đã thanh toán chỉ tạo thêm yêu cầu hoàn tiền. Các kết quả VNPay có dấu hiệu sai lệch hoặc nghi ngờ được ghi `REVIEW_REQUIRED` để đối soát. Thao tác hoàn tiền trên VNPay do quản trị viên xử lý theo quyền merchant Sandbox. [Mã trạng thái VNPay](https://sandbox.vnpayment.vn/apis/docs/bang-ma-loi/)
+
+### Kiểm thử thanh toán
+
+Mở terminal PowerShell riêng từ thư mục gốc khi PostgreSQL và Redis local đang chạy.
+
+```powershell
+docker compose exec -T postgres createdb -U eventra eventra_payments_test
+$env:EVENTRA_TEST_DATABASE_URL = 'postgresql://eventra:eventra_local_only@127.0.0.1:5433/eventra_payments_test'
+$env:DATABASE_URL = $env:EVENTRA_TEST_DATABASE_URL
+npm --prefix backend run db:migrate
+npm --prefix backend run db:seed
+npm --prefix backend run test:payments
+```
+
+Ngày 2026-12-12, 8/8 ca thanh toán và 33/33 kiểm thử hồi quy pass trên PostgreSQL với callback VNPay có chữ ký thử nghiệm. Kiểm thử xác nhận Return URL giữ nguyên dữ liệu, IPN lặp chỉ xác nhận một lần, thanh toán đến muộn giữ nguyên phần tồn kho đã cấp lại, và lỗi khi chuyển tồn kho rollback cả booking lẫn payment. Bộ test cũng kiểm tra giao dịch cần đối soát và IPN chạy cùng lúc với hủy sự kiện.
 
 ## Thiết kế dữ liệu
 
