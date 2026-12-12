@@ -1,8 +1,8 @@
 import { Body, Controller, Get, Header, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ThrottlerGuard } from '@nestjs/throttler';
-import { AccessTokenGuard, type AuthenticatedUser, CurrentUser } from './access-token';
-import { LoginDto, RefreshDto } from './auth.dto';
+import { AccessTokenGuard, type AuthenticatedUser, CurrentUser } from '../access/access-token';
+import { LoginDto, RefreshDto } from './sessions.dto';
 import { SessionsService } from './sessions.service';
 
 @ApiTags('Auth')

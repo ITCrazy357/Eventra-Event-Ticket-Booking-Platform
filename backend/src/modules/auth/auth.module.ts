@@ -3,16 +3,16 @@ import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ThrottlerModule } from '@nestjs/throttler';
-import type { Environment } from '../config/environment';
-import { DatabaseModule } from '../database/database.module';
-import { AccountsController } from './accounts.controller';
-import { AccountsService } from './accounts.service';
-import { ACCESS_TOKEN_AUDIENCE, ACCESS_TOKEN_ISSUER, ACCESS_TOKEN_TTL_SECONDS, AccessTokenGuard } from './access-token';
-import { AccessTokenStrategy } from './access-token.strategy';
-import { AuthMailService } from './auth-mail.service';
-import { RolesGuard } from './roles.guard';
-import { SessionsController } from './sessions.controller';
-import { SessionsService } from './sessions.service';
+import type { Environment } from '../../config/environment';
+import { DatabaseModule } from '../../database/database.module';
+import { ACCESS_TOKEN_AUDIENCE, ACCESS_TOKEN_ISSUER, ACCESS_TOKEN_TTL_SECONDS, AccessTokenGuard } from './access/access-token';
+import { AccessTokenStrategy } from './access/access-token.strategy';
+import { RolesGuard } from './access/roles.guard';
+import { AccountsController } from './accounts/accounts.controller';
+import { AccountsService } from './accounts/accounts.service';
+import { AuthMailService } from './accounts/auth-mail.service';
+import { SessionsController } from './sessions/sessions.controller';
+import { SessionsService } from './sessions/sessions.service';
 
 @Module({
   imports: [

@@ -1,7 +1,7 @@
 import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { HttpExceptionFilter } from './common/http-exception.filter';
-import { ResponseInterceptor } from './common/response.interceptor';
+import { HttpExceptionFilter } from './common/http/http-exception.filter';
+import { ResponseInterceptor } from './common/http/response.interceptor';
 
 export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix('api');

@@ -23,7 +23,7 @@ Object.assign(process.env, {
 
 const { AppModule } = require('../dist/app.module');
 const { configureApp } = require('../dist/configure-app');
-const { hashPassword } = require('../dist/auth/auth-credentials');
+const { hashPassword } = require('../dist/modules/auth/auth-credentials');
 const pool = new Pool({ connectionString });
 const inbox = `http://127.0.0.1:${process.env.EVENTRA_TEST_MAILPIT_PORT || '8026'}`;
 const email = `${randomUUID()}@eventra.test`;

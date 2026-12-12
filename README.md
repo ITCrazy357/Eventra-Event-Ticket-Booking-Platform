@@ -4,11 +4,29 @@ Backend đặt vé sự kiện theo hạng vé, xây dựng dưới dạng modul
 
 ## Cấu trúc thư mục
 
-| Vị trí | Nội dung |
-| --- | --- |
-| `backend/` | API NestJS, Prisma schema, migration, seed và kiểm thử |
-| `frontend/` | Thư mục dành cho ứng dụng web Eventra |
-| `compose.yaml` | PostgreSQL và Redis cho môi trường local |
+```text
+Eventra/
+├── backend/
+│   ├── prisma/                 # Schema, migration và ERD
+│   ├── src/
+│   │   ├── modules/
+│   │   │   ├── auth/
+│   │   │   │   ├── accounts/   # Đăng ký, xác thực email, đặt lại mật khẩu
+│   │   │   │   ├── sessions/   # Đăng nhập, refresh token, đăng xuất
+│   │   │   │   └── access/     # JWT, guard và vai trò
+│   │   │   ├── organizers/     # Quyền truy cập organizer
+│   │   │   └── health/         # Liveness và readiness
+│   │   ├── common/http/       # Xử lý lỗi và định dạng phản hồi dùng chung
+│   │   ├── config/            # Kiểm tra biến môi trường
+│   │   └── database/          # Prisma service, kết nối và seed
+│   └── test/                  # Kiểm thử API và tích hợp database
+├── frontend/                   # Ứng dụng web
+└── compose.yaml                 # PostgreSQL, Redis và Mailpit local
+```
+
+Mỗi module giữ controller, service và DTO thuộc cùng nghiệp vụ. `app.module.ts` lắp ghép các module, còn `configure-app.ts` cấu hình HTTP dùng chung. Khi một module cần provider từ module khác, khai báo dependency qua `imports` và `exports` của NestJS. Ví dụ `organizers` dùng guard do `auth` cung cấp. [NestJS Feature Modules](https://docs.nestjs.com/modules#feature-modules)
+
+Các nghiệp vụ Event, Booking và Payment sẽ có module riêng dưới `backend/src/modules/` khi triển khai.
 
 ## Chạy Eventra trên máy local
 

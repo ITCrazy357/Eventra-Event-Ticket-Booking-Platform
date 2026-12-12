@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { PrismaService } from '../database/prisma.service';
-import { Prisma, RoleName, UserStatus, VerificationPurpose } from '../generated/prisma/client';
-import { hashPassword, hashToken, issueOpaqueToken, lockUser } from './auth-credentials';
+import { PrismaService } from '../../../database/prisma.service';
+import { Prisma, RoleName, UserStatus, VerificationPurpose } from '../../../generated/prisma/client';
+import { hashPassword, hashToken, issueOpaqueToken, lockUser } from '../auth-credentials';
 import { AuthMailService } from './auth-mail.service';
 
 const EMAIL_TOKEN_TTL_MS = 30 * 60_000;

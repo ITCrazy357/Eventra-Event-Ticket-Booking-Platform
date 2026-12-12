@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { AuthModule } from './auth/auth.module';
 import { validateEnvironment } from './config/environment';
-import { HealthModule } from './health/health.module';
-import { OrganizersModule } from './organizers/organizers.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { HealthModule } from './modules/health/health.module';
+import { OrganizersModule } from './modules/organizers/organizers.module';
 
 @Module({
   imports: [

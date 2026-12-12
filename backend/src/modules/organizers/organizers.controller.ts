@@ -1,8 +1,8 @@
 import { Controller, Get, Header, Param, ParseUUIDPipe, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
-import { AccessTokenGuard, CurrentUser, type AuthenticatedUser } from '../auth/access-token';
-import { Roles, RolesGuard } from '../auth/roles.guard';
-import { RoleName } from '../generated/prisma/client';
+import { RoleName } from '../../generated/prisma/client';
+import { AccessTokenGuard, CurrentUser, type AuthenticatedUser } from '../auth/access/access-token';
+import { Roles, RolesGuard } from '../auth/access/roles.guard';
 import { OrganizersService } from './organizers.service';
 
 @ApiTags('Organizers')

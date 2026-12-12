@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { RoleName } from '../generated/prisma/client';
+import type { RoleName } from '../../../generated/prisma/client';
 import type { AuthenticatedRequest } from './access-token';
 
 export const Roles = Reflector.createDecorator<RoleName[]>();

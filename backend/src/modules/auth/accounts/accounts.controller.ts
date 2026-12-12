@@ -1,9 +1,10 @@
 import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
-import { VerificationPurpose } from '../generated/prisma/client';
+import { VerificationPurpose } from '../../../generated/prisma/client';
+import { EmailDto } from '../email.dto';
+import { ActionTokenDto, RegisterDto, ResetPasswordDto } from './accounts.dto';
 import { AccountsService } from './accounts.service';
-import { ActionTokenDto, EmailDto, RegisterDto, ResetPasswordDto } from './auth.dto';
 
 const EMAIL_RESPONSE = { message: 'If the account is eligible, check your email for the next step.' };
 

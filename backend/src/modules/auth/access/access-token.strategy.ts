@@ -3,9 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { isUUID } from 'class-validator';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import type { Environment } from '../config/environment';
-import { PrismaService } from '../database/prisma.service';
-import { UserStatus } from '../generated/prisma/client';
+import type { Environment } from '../../../config/environment';
+import { PrismaService } from '../../../database/prisma.service';
+import { UserStatus } from '../../../generated/prisma/client';
 import { ACCESS_TOKEN_AUDIENCE, ACCESS_TOKEN_ISSUER, type AuthenticatedUser } from './access-token';
 
 @Injectable()

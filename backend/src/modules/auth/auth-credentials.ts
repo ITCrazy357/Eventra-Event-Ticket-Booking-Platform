@@ -1,6 +1,6 @@
 import { Algorithm, hash } from '@node-rs/argon2';
 import { createHash, randomBytes } from 'node:crypto';
-import type { Prisma } from '../generated/prisma/client';
+import type { Prisma } from '../../generated/prisma/client';
 
 export function hashPassword(password: string): Promise<string> {
   return hash(password, {

@@ -18,7 +18,7 @@ Object.assign(process.env, testEnvironment);
 const { AppModule } = require('../dist/app.module');
 const { configureApp } = require('../dist/configure-app');
 const { validateEnvironment } = require('../dist/config/environment');
-const { DependencyHealthService } = require('../dist/health/dependency-health.service');
+const { DependencyHealthService } = require('../dist/modules/health/dependency-health.service');
 
 class ValidationDto {}
 IsString()(ValidationDto.prototype, 'name');

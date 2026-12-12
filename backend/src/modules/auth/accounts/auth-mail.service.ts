@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import nodemailer, { type Transporter } from 'nodemailer';
-import type { Environment } from '../config/environment';
-import { VerificationPurpose } from '../generated/prisma/client';
+import type { Environment } from '../../../config/environment';
+import { VerificationPurpose } from '../../../generated/prisma/client';
 
 @Injectable()
 export class AuthMailService {

@@ -1,3 +1,3 @@
 # Eventra Frontend
 
-Thư mục dành cho ứng dụng web Eventra. Phase 01 tập trung vào backend nên frontend chưa có mã ứng dụng hoặc lệnh chạy riêng.
+Thư mục dành cho ứng dụng web Eventra. Framework và cấu trúc theo tính năng sẽ được chọn khi triển khai giao diện.

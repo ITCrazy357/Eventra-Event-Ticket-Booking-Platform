@@ -2,10 +2,10 @@ import { Injectable, OnModuleInit, UnauthorizedException } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt';
 import { verify } from '@node-rs/argon2';
 import { randomBytes } from 'node:crypto';
-import { PrismaService } from '../database/prisma.service';
-import { UserStatus, type Prisma } from '../generated/prisma/client';
-import { ACCESS_TOKEN_TTL_SECONDS, type AuthenticatedUser } from './access-token';
-import { hashPassword, hashToken, issueOpaqueToken, lockUser } from './auth-credentials';
+import { PrismaService } from '../../../database/prisma.service';
+import { UserStatus, type Prisma } from '../../../generated/prisma/client';
+import { ACCESS_TOKEN_TTL_SECONDS, type AuthenticatedUser } from '../access/access-token';
+import { hashPassword, hashToken, issueOpaqueToken, lockUser } from '../auth-credentials';
 
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
 

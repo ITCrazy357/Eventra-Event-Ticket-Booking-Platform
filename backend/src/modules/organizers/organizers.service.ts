@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import type { AuthenticatedUser } from '../auth/access-token';
-import { PrismaService } from '../database/prisma.service';
-import { RoleName } from '../generated/prisma/client';
+import { PrismaService } from '../../database/prisma.service';
+import { RoleName } from '../../generated/prisma/client';
+import type { AuthenticatedUser } from '../auth/access/access-token';
 
 @Injectable()
 export class OrganizersService {

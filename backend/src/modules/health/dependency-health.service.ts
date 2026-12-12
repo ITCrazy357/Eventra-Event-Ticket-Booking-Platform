@@ -6,8 +6,8 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import Redis from "ioredis";
-import type { Environment } from "../config/environment";
-import { PrismaService } from "../database/prisma.service";
+import type { Environment } from "../../config/environment";
+import { PrismaService } from "../../database/prisma.service";
 
 type DependencyStatus = "up" | "down";
 
