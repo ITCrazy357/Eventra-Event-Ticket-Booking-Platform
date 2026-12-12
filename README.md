@@ -66,6 +66,28 @@ Nếu `node --version` báo thiếu phiên bản đang hoạt động trên Wind
 
 Ban đầu trình quản lý Node trên Windows chưa có phiên bản active. Lần kiểm thử dùng trực tiếp bản Node.js 22 đã được cài. Docker CLI ban đầu báo thiếu Linux engine pipe và kết nối được sau khi mở Docker Desktop dưới tài khoản Windows hiện tại.
 
+## Kiểm thử cơ sở dữ liệu
+
+Từ thư mục gốc, mở terminal PowerShell riêng và tạo database test bên trong PostgreSQL local. Ví dụ dùng thông tin kết nối mặc định của `.env.example`.
+
+```powershell
+docker compose exec -T postgres createdb -U eventra eventra_phase2_test
+$env:EVENTRA_TEST_DATABASE_URL = 'postgresql://eventra:eventra_local_only@127.0.0.1:5433/eventra_phase2_test'
+$env:DATABASE_URL = $env:EVENTRA_TEST_DATABASE_URL
+npm --prefix backend run db:migrate
+npm --prefix backend run test:db
+```
+
+Kiểm thử chạy seed hai lần trên database test. Các fixture kiểm tra ràng buộc được rollback cuối bài test. Có thể dùng lại database test bằng cách chạy từ bước đặt biến môi trường.
+
+| Kiểm tra Phase 02 ngày 2026-12-12 | Kết quả trên PostgreSQL 16 |
+| --- | --- |
+| Migration trên database trống | Áp dụng thành công. Chạy lại báo không có migration chờ. Prisma diff không phát hiện khác biệt với schema. |
+| Seed | Tạo 4 vai trò và 4 danh mục. Chạy lại thêm 0 bản ghi, giữ nguyên ID danh mục. |
+| Giá, tồn kho và thời hạn giữ | PostgreSQL chặn số âm, vượt sức chứa và thời hạn khác 10 phút. Giá chụp vẫn giữ nguyên khi giá hạng vé thay đổi. |
+| Ràng buộc liên kết và chống trùng | Chặn hạng vé khác sự kiện, payment áp dụng lần hai và check-in trùng. Ghi được khoản thanh toán muộn để đối soát. |
+| Backend | 7/7 test Foundation pass. API local trả `200` ở Swagger và readiness. |
+
 ## Roadmap và thiết kế dữ liệu
 
 [Roadmap phát triển](Eventra-Development-Roadmap/Eventra-Roadmap/README.md) định nghĩa 15 phase. [Thiết kế database](Eventra-Database-Design/Eventra-Database/README.md) nhóm SQL theo 13 mảng nghiệp vụ. Nhóm DB 01 là Auth/RBAC. Phase 01 của roadmap là nền tảng chạy ứng dụng.
