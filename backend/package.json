@@ -14,6 +14,7 @@
     "test:db": "npm run build && node --test test/database.integration.cjs",
     "test:auth": "npm run build && node --test test/auth.integration.cjs",
     "test:events": "npm run build && node --test test/events.integration.cjs",
+    "test:bookings": "npm run build && node --test test/bookings.integration.cjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "npm run build && prisma db seed"

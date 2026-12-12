@@ -18,6 +18,7 @@ Eventra/
 │   │   │   ├── categories/     # Danh mục sự kiện
 │   │   │   ├── venues/         # Địa điểm theo organizer
 │   │   │   ├── events/         # Sự kiện, duyệt, banner và hạng vé
+│   │   │   ├── bookings/       # Giữ vé, lịch sử, hủy và job hết hạn
 │   │   │   └── health/         # Liveness và readiness
 │   │   ├── common/http/       # Xử lý lỗi và định dạng phản hồi dùng chung
 │   │   ├── config/            # Kiểm tra biến môi trường
@@ -29,7 +30,7 @@ Eventra/
 
 Mỗi module giữ controller, service và DTO thuộc cùng nghiệp vụ. `app.module.ts` lắp ghép các module, còn `configure-app.ts` cấu hình HTTP dùng chung. Khi một module cần provider từ module khác, khai báo dependency qua `imports` và `exports` của NestJS. Ví dụ `organizers` dùng guard do `auth` cung cấp. [NestJS Feature Modules](https://docs.nestjs.com/modules#feature-modules)
 
-Booking và Payment sẽ có module riêng dưới `backend/src/modules/` khi triển khai.
+Payment sẽ có module riêng dưới `backend/src/modules/` khi triển khai.
 
 ## Chạy Eventra trên máy local
 
@@ -175,7 +176,7 @@ Tài khoản mới nhận vai trò `CUSTOMER`. Khi thử trên local, gán vai t
 | `/organizers/:organizerId/events/:eventId/ticket-types` | Tạo hạng vé bằng `POST`. Sửa hoặc xóa theo ID hạng vé. Chi tiết sự kiện trả danh sách các hạng vé. |
 | `PUT /organizers/:organizerId/events/:eventId/banner` | Gửi multipart với trường `file`. API nhận PNG, JPEG hoặc WebP tối đa 2 MiB. Chi tiết sự kiện công khai trả `bannerUrl`. |
 
-Sửa hoặc xóa sự kiện và hạng vé ở trạng thái `DRAFT` hoặc `REJECTED`. Sự kiện gửi duyệt cần thời điểm bắt đầu trong tương lai và ít nhất một hạng vé có sức chứa cùng khung bán còn hiệu lực. Dùng chuỗi số nguyên VND cho `price` và giờ ISO 8601 có múi giờ cho các mốc thời gian. Giờ kết thúc bán muộn nhất là giờ bắt đầu sự kiện. `canBook` chỉ là thông tin hiển thị từ thời điểm kiểm tra. Phase 05 sẽ kiểm tra lại trạng thái, thời gian và tồn kho trong giao dịch giữ vé.
+Sửa hoặc xóa sự kiện và hạng vé ở trạng thái `DRAFT` hoặc `REJECTED`. Sự kiện gửi duyệt cần thời điểm bắt đầu trong tương lai và ít nhất một hạng vé có sức chứa cùng khung bán còn hiệu lực. Dùng chuỗi số nguyên VND cho `price` và giờ ISO 8601 có múi giờ cho các mốc thời gian. Giờ kết thúc bán muộn nhất là giờ bắt đầu sự kiện. `canBook` là thông tin hiển thị tại thời điểm đọc. API đặt vé kiểm tra lại trạng thái, thời gian và tồn kho trong giao dịch giữ vé.
 
 Hủy sự kiện giải phóng vé đang giữ, thu hồi vé đã phát hành còn hiệu lực, và tạo một `refund_requests` cho mỗi khoản thanh toán đã áp dụng cần hoàn. PostgreSQL thực hiện các thay đổi trong cùng giao dịch. Nếu tồn kho hoặc thanh toán cần đối soát, API trả `409` và rollback. Bước thực hiện hoàn tiền qua gateway thuộc Phase 06.
 
@@ -195,6 +196,38 @@ npm --prefix backend run test:events
 Bộ kiểm thử dùng bucket S3Mock riêng và dọn bucket sau khi chạy. Nếu dùng cổng khác, đặt `EVENTRA_TEST_S3_PORT`.
 
 Ngày 2026-12-12, kiểm thử quản lý sự kiện pass 6/6 trên PostgreSQL và S3Mock. Các ca kiểm tra quyền organizer, CRUD, duyệt, tìm kiếm và phân trang, banner, khung bán, hoàn tất sự kiện, rollback khi hủy và chống tạo yêu cầu hoàn tiền trùng. S3Mock giữ được tệp thử nghiệm sau khi khởi động lại. Bộ kiểm thử Foundation, xác thực và database cũng pass. Prisma adapter báo cảnh báo deprecation khi nạp các quan hệ song song trên cùng kết nối. Dự án hiện dùng `pg` 8 và các truy vấn đã qua kiểm thử.
+
+## Đặt vé Phase 05
+
+Gửi Bearer token khi gọi các endpoint dưới tiền tố `/api/v1`. `POST /bookings` cần thêm header `Idempotency-Key` từ 1 đến 128 ký tự thuộc nhóm chữ cái ASCII, chữ số, `.`, `_`, `:` hoặc `-`.
+
+| Endpoint | Kết quả |
+| --- | --- |
+| `POST /bookings` | Gửi `eventId` và `items` gồm `ticketTypeId`, `quantity`. Tạo đơn giữ vé trả `201`. |
+| `GET /bookings` | Lịch sử của tài khoản hiện tại. Hỗ trợ `status`, `page` và `limit`. |
+| `GET /bookings/:id` | Chi tiết đơn và giá của từng hạng vé. |
+| `POST /bookings/:id/cancel` | Hủy đơn đang chờ thanh toán và trả lại số vé đã giữ. Gọi lại trả trạng thái đã ghi. |
+
+Mỗi hạng vé xuất hiện một lần trong `items` và số lượng phải nằm trong giới hạn của hạng vé. Backend đọc giá từ database và trả các số tiền VND dưới dạng chuỗi. Gửi lại cùng key, sự kiện và số lượng từng hạng trả `200` với đơn đã có, kể cả khi thứ tự các dòng thay đổi. Dùng lại key với nội dung khác trả `409`. Mỗi tài khoản có phạm vi key riêng.
+
+Giao dịch đặt vé khóa theo tài khoản và key để xử lý retry, giữ khóa chia sẻ trên sự kiện và cập nhật tồn kho theo thứ tự ID hạng vé. Mỗi lần giữ vé cần thỏa `capacity - reserved - sold >= quantity`. API kiểm tra giờ bán theo đồng hồ PostgreSQL sau khi chờ khóa và chốt `expiresAt` đúng 10 phút kể từ `createdAt`. [PostgreSQL row-level locks](https://www.postgresql.org/docs/16/explicit-locking.html#LOCKING-ROWS) · [PostgreSQL date and time functions](https://www.postgresql.org/docs/16/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT)
+
+NestJS Schedule quét tối đa 100 đơn đến hạn mỗi 30 giây. Hủy hoặc hết hạn khóa đơn rồi cập nhật trạng thái và trả tồn kho trong cùng giao dịch. Khi worker nhận lại một đơn đã xử lý, tồn kho giữ nguyên. Bước thanh toán và phát hành vé được triển khai ở các phase tiếp theo. [NestJS Task Scheduling](https://docs.nestjs.com/techniques/task-scheduling)
+
+### Kiểm thử đặt vé
+
+Chạy từ thư mục gốc trong một terminal test riêng, với PostgreSQL và Redis local đang hoạt động.
+
+```powershell
+docker compose exec -T postgres createdb -U eventra eventra_bookings_test
+$env:EVENTRA_TEST_DATABASE_URL = 'postgresql://eventra:eventra_local_only@127.0.0.1:5433/eventra_bookings_test'
+$env:DATABASE_URL = $env:EVENTRA_TEST_DATABASE_URL
+npm --prefix backend run db:migrate
+npm --prefix backend run db:seed
+npm --prefix backend run test:bookings
+```
+
+Ngày 2026-12-12, 6/6 ca đặt vé và 27/27 kiểm thử hồi quy pass. Các ca xác nhận giá chụp, retry cùng key, rollback khi thiếu vé, giới hạn tồn kho khi đặt đồng thời, giờ bán kết thúc trong lúc chờ khóa, quyền xem đơn, và chống trả vé hai lần. Một lượt cron tự chạy đã chuyển đơn thử nghiệm sang `EXPIRED` và giải phóng số vé đang giữ. `npm audit --omit=dev` báo 0 lỗ hổng trong dependency runtime.
 
 ## Thiết kế dữ liệu
 
