@@ -5,6 +5,12 @@ export interface Environment {
   PORT: number;
   DATABASE_URL: string;
   REDIS_URL: string;
+  SMTP_HOST: string;
+  SMTP_PORT: number;
+  SMTP_SECURE: boolean;
+  SMTP_FROM: string;
+  SMTP_USER?: string;
+  SMTP_PASSWORD?: string;
 }
 
 const environmentSchema = Joi.object<Environment>({
@@ -16,6 +22,16 @@ const environmentSchema = Joi.object<Environment>({
   REDIS_URL: Joi.string()
     .uri({ scheme: ["redis", "rediss"] })
     .required(),
+  SMTP_HOST: Joi.string().hostname().default("127.0.0.1"),
+  SMTP_PORT: Joi.number().integer().port().min(1).default(1026),
+  SMTP_SECURE: Joi.boolean().default(false),
+  SMTP_FROM: Joi.string().email({ tlds: { allow: false } }).default("no-reply@eventra.test"),
+  SMTP_USER: Joi.string().empty(""),
+  SMTP_PASSWORD: Joi.string().empty("").when("SMTP_USER", {
+    is: Joi.exist(),
+    then: Joi.required(),
+    otherwise: Joi.forbidden(),
+  }),
 });
 
 export function validateEnvironment(raw: Record<string, unknown>): Environment {

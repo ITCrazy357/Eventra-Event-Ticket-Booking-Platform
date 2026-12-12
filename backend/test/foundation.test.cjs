@@ -63,6 +63,7 @@ test('environment validation supplies defaults and rejects invalid settings', ()
   const { DATABASE_URL, REDIS_URL } = testEnvironment;
   assert.deepEqual(validateEnvironment({ DATABASE_URL, REDIS_URL }), {
     HOST: '127.0.0.1', PORT: 3000, DATABASE_URL, REDIS_URL,
+    SMTP_HOST: '127.0.0.1', SMTP_PORT: 1026, SMTP_SECURE: false, SMTP_FROM: 'no-reply@eventra.test',
   });
   assert.throws(() => validateEnvironment({ PORT: '65536' }), /PORT, DATABASE_URL, REDIS_URL/);
   assert.throws(() => validateEnvironment({ DATABASE_URL: 'postgresql://localhost', REDIS_URL }), /database name/);
