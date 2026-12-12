@@ -8,6 +8,7 @@ import { EventsModule } from './modules/events/events.module';
 import { HealthModule } from './modules/health/health.module';
 import { OrganizersModule } from './modules/organizers/organizers.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { TicketsModule } from './modules/tickets/tickets.module';
 import { VenuesModule } from './modules/venues/venues.module';
 
 @Module({
@@ -21,6 +22,7 @@ import { VenuesModule } from './modules/venues/venues.module';
     EventsModule,
     BookingsModule,
     PaymentsModule,
+    TicketsModule,
   ],
 })
 export class AppModule {}

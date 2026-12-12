@@ -11,6 +11,7 @@ const testEnvironment = {
   DATABASE_URL: 'postgresql://test:test@127.0.0.1:5433/eventra',
   REDIS_URL: 'redis://127.0.0.1:6380',
   AUTH_JWT_SECRET: 'test-only-eventra-foundation-secret',
+  TICKET_QR_SECRET: 'a'.repeat(64),
 };
 
 Object.assign(process.env, testEnvironment);
@@ -61,14 +62,16 @@ before(async () => {
 after(async () => app?.close());
 
 test('environment validation supplies defaults and rejects invalid settings', () => {
-  const { DATABASE_URL, REDIS_URL, AUTH_JWT_SECRET } = testEnvironment;
-  assert.deepEqual(validateEnvironment({ DATABASE_URL, REDIS_URL, AUTH_JWT_SECRET }), {
-    HOST: '127.0.0.1', PORT: 3000, DATABASE_URL, REDIS_URL, AUTH_JWT_SECRET,
+  const { DATABASE_URL, REDIS_URL, AUTH_JWT_SECRET, TICKET_QR_SECRET } = testEnvironment;
+  const required = { DATABASE_URL, REDIS_URL, AUTH_JWT_SECRET, TICKET_QR_SECRET };
+  assert.deepEqual(validateEnvironment(required), {
+    HOST: '127.0.0.1', PORT: 3000, ...required,
     SMTP_HOST: '127.0.0.1', SMTP_PORT: 1026, SMTP_SECURE: false, SMTP_FROM: 'no-reply@eventra.test',
   });
   assert.throws(() => validateEnvironment({ PORT: '65536' }), /PORT, DATABASE_URL, REDIS_URL, AUTH_JWT_SECRET/);
-  assert.throws(() => validateEnvironment({ DATABASE_URL: 'postgresql://localhost', REDIS_URL, AUTH_JWT_SECRET }), /database name/);
-  assert.throws(() => validateEnvironment({ DATABASE_URL, REDIS_URL: 'redis://localhost/not-a-number', AUTH_JWT_SECRET }), /numeric database index/);
+  assert.throws(() => validateEnvironment({ ...required, DATABASE_URL: 'postgresql://localhost' }), /database name/);
+  assert.throws(() => validateEnvironment({ ...required, REDIS_URL: 'redis://localhost/not-a-number' }), /numeric database index/);
+  assert.throws(() => validateEnvironment({ ...required, TICKET_QR_SECRET: 'invalid' }), /TICKET_QR_SECRET/);
 });
 
 test('the actual entry point exits with invalid configuration', () => {

@@ -26,6 +26,8 @@ erDiagram
     BOOKING ||--o{ PAYMENT : attempts
     PAYMENT ||--o| REFUND_REQUEST : initiates
     BOOKING ||--o{ OUTBOX_EVENT : records
+    EVENT ||--o{ EVENT_STAFF : assigns
+    USER ||--o{ EVENT_STAFF : checks_in_at
     BOOKING_ITEM ||--o{ TICKET : issues
     TICKET ||--o| CHECK_IN : admits
     USER ||--o{ CHECK_IN : performs
@@ -54,6 +56,8 @@ Enum kiểm tra trạng thái hợp lệ. Service ở các phase nghiệp vụ s
 Phase 04 thêm `refund_requests` để ghi yêu cầu hoàn tiền khi hủy sự kiện. `payment_id` duy nhất và `amount > 0` bảo đảm mỗi payment chỉ có một yêu cầu hoàn tiền. Booking đã trả tiền và payment đi vào `REFUND_PENDING` cùng lúc với việc tạo yêu cầu `PENDING`. Phase 06 dùng hàng này cho cả các khoản thanh toán đến muộn hoặc bị thu hai lần để quản trị viên đối soát.
 
 Phase 06 lưu mã phản hồi và trạng thái giao dịch do VNPay ký. Khoản cần đối soát dùng `REVIEW_REQUIRED`. Khi IPN áp dụng khoản thu vào booking, `outbox_events` nhận bản ghi `BOOKING_CONFIRMED` trong cùng giao dịch với payment, booking và tồn kho. Khóa `(type, booking_id)` bảo đảm Phase 07 có một yêu cầu phát hành cho mỗi booking.
+
+Phase 07 xử lý `BOOKING_CONFIRMED` để phát hành vé theo lô tối đa 200, tiếp tục từ số thứ tự đã lưu khi phải chạy nhiều lượt. Sau khi phát hành đủ, job ghi `TICKETS_EMAIL` cho booking. `available_at` cho phép gửi thử lại và hạn chế nhiều tiến trình gửi cùng một email. `event_staff` khóa duy nhất `(event_id, user_id)` để xác định người phụ trách check-in. Check-in dùng khóa chính `ticket_id` và cập nhật có điều kiện `ISSUED → USED` trong cùng giao dịch với audit.
 
 ## Migration và dữ liệu nền
 

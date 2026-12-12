@@ -5,6 +5,7 @@ import { PassportModule } from '@nestjs/passport';
 import { ThrottlerModule } from '@nestjs/throttler';
 import type { Environment } from '../../config/environment';
 import { DatabaseModule } from '../../database/database.module';
+import { MailModule } from '../../mail/mail.module';
 import { ACCESS_TOKEN_AUDIENCE, ACCESS_TOKEN_ISSUER, ACCESS_TOKEN_TTL_SECONDS, AccessTokenGuard } from './access/access-token';
 import { AccessTokenStrategy } from './access/access-token.strategy';
 import { RolesGuard } from './access/roles.guard';
@@ -17,6 +18,7 @@ import { SessionsService } from './sessions/sessions.service';
 @Module({
   imports: [
     DatabaseModule,
+    MailModule,
     PassportModule,
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 20 }]),
     JwtModule.registerAsync({

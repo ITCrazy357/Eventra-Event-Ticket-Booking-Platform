@@ -12,6 +12,7 @@ Object.assign(process.env, {
   DATABASE_URL: database,
   REDIS_URL: process.env.REDIS_URL || 'redis://127.0.0.1:6380',
   AUTH_JWT_SECRET: randomBytes(32).toString('hex'),
+  TICKET_QR_SECRET: randomBytes(32).toString('hex'),
 });
 
 const { AppModule } = require('../dist/app.module');

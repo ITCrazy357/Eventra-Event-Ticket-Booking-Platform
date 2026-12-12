@@ -13,6 +13,7 @@ Object.assign(process.env, {
   DATABASE_URL: database,
   REDIS_URL: process.env.REDIS_URL || 'redis://127.0.0.1:6380',
   AUTH_JWT_SECRET: randomBytes(32).toString('hex'),
+  TICKET_QR_SECRET: randomBytes(32).toString('hex'),
   VNPAY_TMN_CODE: merchant,
   VNPAY_HASH_SECRET: secret,
   VNPAY_RETURN_URL: 'http://127.0.0.1:3000/api/v1/payments/vnpay/return',
@@ -22,6 +23,7 @@ const { AppModule } = require('../dist/app.module');
 const { configureApp } = require('../dist/configure-app');
 const { hashPassword } = require('../dist/modules/auth/auth-credentials');
 const { BOOKING_EXPIRATION_JOB, BookingExpirationJob } = require('../dist/modules/bookings/booking-expiration.job');
+const { TICKET_DELIVERY_JOB } = require('../dist/modules/tickets/ticket-delivery.job');
 const pool = new Pool({ connectionString: database });
 const password = 'eventra-payment-test-passphrase';
 const checkout = (id) => `/bookings/${id}/payments/vnpay`;
@@ -93,6 +95,7 @@ before(async () => {
   base = `${await app.getUrl()}/api/v1`;
   expiration = app.get(BookingExpirationJob);
   app.get(SchedulerRegistry).getCronJob(BOOKING_EXPIRATION_JOB).stop();
+  app.get(SchedulerRegistry).getCronJob(TICKET_DELIVERY_JOB).stop();
 
   const hash = await hashPassword(password);
   buyer = await account('CUSTOMER', hash);
