@@ -8,5 +8,6 @@ import { OrganizersService } from './organizers.service';
   imports: [AuthModule, DatabaseModule],
   controllers: [OrganizersController],
   providers: [OrganizersService],
+  exports: [OrganizersService],
 })
 export class OrganizersModule {}

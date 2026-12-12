@@ -33,5 +33,17 @@ services:
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1026}:1025"
       - "127.0.0.1:${MAILPIT_UI_PORT:-8026}:8025"
 
+  s3mock:
+    image: adobe/s3mock:5.1.0
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: ${S3MOCK_BUCKET:-eventra-media}
+      COM_ADOBE_TESTING_S3MOCK_STORE_ROOT: /s3mockroot
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: 'true'
+    ports:
+      - "127.0.0.1:${S3MOCK_PORT:-9095}:9090"
+    volumes:
+      - s3mock_data:/s3mockroot
+
 volumes:
   postgres_data:
+  s3mock_data:

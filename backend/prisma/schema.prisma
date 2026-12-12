@@ -80,6 +80,15 @@ enum TicketStatus {
   @@map("ticket_status")
 }
 
+enum RefundRequestStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+
+  @@map("refund_request_status")
+}
+
 model User {
   id              String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email           String     @unique
@@ -292,21 +301,35 @@ model BookingItem {
 }
 
 model Payment {
-  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  bookingId         String        @map("booking_id") @db.Uuid
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId         String         @map("booking_id") @db.Uuid
   provider          String
-  merchantReference String        @unique @map("merchant_reference")
-  providerPaymentId String?       @map("provider_payment_id")
+  merchantReference String         @unique @map("merchant_reference")
+  providerPaymentId String?        @map("provider_payment_id")
   amount            BigInt
-  status            PaymentStatus @default(PENDING)
-  paidAt            DateTime?     @map("paid_at") @db.Timestamptz(3)
-  appliedAt         DateTime?     @map("applied_at") @db.Timestamptz(3)
-  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  booking           Booking       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  status            PaymentStatus  @default(PENDING)
+  paidAt            DateTime?      @map("paid_at") @db.Timestamptz(3)
+  appliedAt         DateTime?      @map("applied_at") @db.Timestamptz(3)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  booking           Booking        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  refundRequest     RefundRequest?
 
   @@unique([provider, providerPaymentId])
   @@index([bookingId])
   @@map("payments")
+}
+
+model RefundRequest {
+  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paymentId   String              @unique @map("payment_id") @db.Uuid
+  amount      BigInt
+  reason      String
+  status      RefundRequestStatus @default(PENDING)
+  requestedAt DateTime            @default(now()) @map("requested_at") @db.Timestamptz(3)
+  payment     Payment             @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([status, requestedAt])
+  @@map("refund_requests")
 }
 
 model Ticket {

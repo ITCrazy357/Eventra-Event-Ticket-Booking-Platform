@@ -2,8 +2,11 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnvironment } from './config/environment';
 import { AuthModule } from './modules/auth/auth.module';
+import { CategoriesModule } from './modules/categories/categories.module';
+import { EventsModule } from './modules/events/events.module';
 import { HealthModule } from './modules/health/health.module';
 import { OrganizersModule } from './modules/organizers/organizers.module';
+import { VenuesModule } from './modules/venues/venues.module';
 
 @Module({
   imports: [
@@ -11,6 +14,9 @@ import { OrganizersModule } from './modules/organizers/organizers.module';
     HealthModule,
     AuthModule,
     OrganizersModule,
+    CategoriesModule,
+    VenuesModule,
+    EventsModule,
   ],
 })
 export class AppModule {}

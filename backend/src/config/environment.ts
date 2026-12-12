@@ -12,6 +12,11 @@ export interface Environment {
   SMTP_FROM: string;
   SMTP_USER?: string;
   SMTP_PASSWORD?: string;
+  S3_BUCKET?: string;
+  S3_REGION?: string;
+  S3_ENDPOINT?: string;
+  S3_ACCESS_KEY_ID?: string;
+  S3_SECRET_ACCESS_KEY?: string;
 }
 
 const environmentSchema = Joi.object<Environment>({
@@ -30,6 +35,15 @@ const environmentSchema = Joi.object<Environment>({
   SMTP_FROM: Joi.string().email({ tlds: { allow: false } }).default("no-reply@eventra.test"),
   SMTP_USER: Joi.string().empty(""),
   SMTP_PASSWORD: Joi.string().empty("").when("SMTP_USER", {
+    is: Joi.exist(),
+    then: Joi.required(),
+    otherwise: Joi.forbidden(),
+  }),
+  S3_BUCKET: Joi.string().empty("").min(3).max(63),
+  S3_REGION: Joi.string().empty(""),
+  S3_ENDPOINT: Joi.string().empty("").uri({ scheme: ["http", "https"] }),
+  S3_ACCESS_KEY_ID: Joi.string().empty(""),
+  S3_SECRET_ACCESS_KEY: Joi.string().empty("").when("S3_ACCESS_KEY_ID", {
     is: Joi.exist(),
     then: Joi.required(),
     otherwise: Joi.forbidden(),
