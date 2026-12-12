@@ -2,18 +2,29 @@
 
 Backend đặt vé sự kiện theo hạng vé, xây dựng dưới dạng modular monolith với NestJS. PostgreSQL lưu dữ liệu nghiệp vụ và quyết định tồn kho. Redis phục vụ cache và các luồng xử lý nền ở các phase sau.
 
+## Cấu trúc thư mục
+
+| Vị trí | Nội dung |
+| --- | --- |
+| `backend/` | API NestJS, mã nguồn, cấu hình Node.js và kiểm thử |
+| `frontend/` | Thư mục dành cho ứng dụng web Eventra |
+| `compose.yaml` | PostgreSQL và Redis cho môi trường local |
+| `Eventra-Development-Roadmap/` | Lộ trình phát triển |
+| `Eventra-Database-Design/` | ERD, SQL và tài liệu thiết kế database |
+
 ## Chạy Phase 01 trên máy local
 
 Cần Node.js 22 LTS, Git và Docker Desktop với Docker Compose. Chạy từ thư mục gốc Eventra trong PowerShell.
 
 ```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
-npm ci
+if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
+npm --prefix backend ci
 docker compose up -d --wait
-npm run start:dev
+npm --prefix backend run start:dev
 ```
 
-Mở [Swagger UI](http://127.0.0.1:3000/docs) hoặc [OpenAPI JSON](http://127.0.0.1:3000/docs-json). Để chạy bản build, dùng `npm run build` rồi `npm start`.
+Mở [Swagger UI](http://127.0.0.1:3000/docs) hoặc [OpenAPI JSON](http://127.0.0.1:3000/docs-json). Để chạy bản build, dùng `npm --prefix backend run build` rồi `npm --prefix backend start`.
 
 | Endpoint | Kết quả |
 | --- | --- |
@@ -22,13 +33,13 @@ Mở [Swagger UI](http://127.0.0.1:3000/docs) hoặc [OpenAPI JSON](http://127.0
 
 API trả kết quả trong `data` và lỗi trong `error`. ConfigModule kiểm tra địa chỉ dịch vụ và cổng API ngay khi khởi động. Global ValidationPipe kiểm tra DTO và từ chối các trường ngoài DTO. PostgreSQL và Redis kết nối qua `pg` và `ioredis` cho health check. Prisma, migration và seed thuộc Phase 02.
 
-Compose dùng PostgreSQL 16 và Redis 7, lần lượt cổng máy `5433` và `6380` để giảm xung đột với bản cài local. Khi đổi `POSTGRES_PORT` hoặc `REDIS_PORT`, cập nhật URL tương ứng trong `.env`. Khi đổi tài khoản hoặc mật khẩu PostgreSQL, cập nhật cả `DATABASE_URL`.
+Compose đọc `.env` ở thư mục gốc. Backend đọc `backend/.env` khi chạy các lệnh npm ở trên. Cổng local của PostgreSQL và Redis mặc định là `5433` và `6380`. Khi đổi thông tin kết nối của Compose, cập nhật `DATABASE_URL` và `REDIS_URL` tương ứng trong `backend/.env`.
 
 Dừng stack bằng `docker compose down`. Volume PostgreSQL được giữ lại để dùng cho lần chạy tiếp theo.
 
 ## Kiểm thử Foundation
 
-`npm test` build TypeScript và kiểm tra khởi động với cấu hình lỗi, validation DTO, format phản hồi, versioning, readiness và Swagger. Các test HTTP thay kết quả của health provider để chạy độc lập với Docker.
+`npm --prefix backend test` build TypeScript và kiểm tra khởi động với cấu hình lỗi, validation DTO, format phản hồi, versioning, readiness và Swagger. Các test HTTP thay kết quả của health provider để chạy độc lập với Docker.
 
 Để kiểm tra kết nối với hai dịch vụ thật, chạy các lệnh sau trong terminal thứ hai khi API đang hoạt động.
 
@@ -45,7 +56,7 @@ Nếu `node --version` báo thiếu phiên bản đang hoạt động trên Wind
 
 | Kiểm tra | Kết quả trên Windows |
 | --- | --- |
-| `npm test` trên Node.js 22 | Build thành công, 7/7 test pass |
+| Backend test trên Node.js 22 | Build thành công, 7/7 test pass |
 | Compose và Swagger | PostgreSQL 16 và Redis 7 healthy, `/docs` và `/docs-json` truy cập được |
 | Kết nối thật | Readiness trả `200`, PostgreSQL và Redis đều `up` |
 | Dừng từng container | Readiness trả `503` và báo đúng dịch vụ `down`. Liveness vẫn trả `200` |
