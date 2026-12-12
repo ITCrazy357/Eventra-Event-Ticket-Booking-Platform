@@ -1,6 +1,6 @@
 # Cơ sở dữ liệu MVP của Eventra
 
-Schema và migration trong thư mục này triển khai [Phase 02 của roadmap](../../Eventra-Development-Roadmap/Eventra-Roadmap/Phase-02.md). Blueprint database là tài liệu tham chiếu cho các phase sau. MVP bán vé theo hạng, mỗi sự kiện có một khung giờ và một địa điểm. Sơ đồ ghế, suất diễn, waiting room, khuyến mãi và outbox sẽ có schema riêng khi triển khai.
+Schema và migration trong thư mục này triển khai Phase 02. MVP bán vé theo hạng, mỗi sự kiện có một khung giờ và một địa điểm. Sơ đồ ghế, suất diễn, waiting room, khuyến mãi và outbox sẽ có schema riêng khi triển khai.
 
 ## ERD
 

@@ -7,3 +7,5 @@ coverage/
 .env.*
 !.env.example
 backend/src/generated/prisma/
+/Eventra-Database-Design/
+/Eventra-Development-Roadmap/

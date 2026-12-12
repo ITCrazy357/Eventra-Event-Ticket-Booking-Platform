@@ -9,8 +9,6 @@ Backend đặt vé sự kiện theo hạng vé, xây dựng dưới dạng modul
 | `backend/` | API NestJS, Prisma schema, migration, seed và kiểm thử |
 | `frontend/` | Thư mục dành cho ứng dụng web Eventra |
 | `compose.yaml` | PostgreSQL và Redis cho môi trường local |
-| `Eventra-Development-Roadmap/` | Lộ trình phát triển |
-| `Eventra-Database-Design/` | ERD, SQL và tài liệu thiết kế database |
 
 ## Chạy Eventra trên máy local
 
@@ -137,8 +135,6 @@ Test gửi email đến Mailpit local và tạo tài khoản cùng organizer tro
 
 Ngày 2026-12-12, 7/7 test xác thực pass trên PostgreSQL và Mailpit. Các ca gồm xác thực email một lần, JWT và refresh hết hạn trả `401`, refresh đồng thời, logout, đặt lại mật khẩu, truy cập chéo organizer trả `403` và giới hạn yêu cầu trả `429`. Toàn bộ test Foundation và database cũng pass. Lần audit runtime đầu báo cảnh báo cho Nodemailer và Effect qua Prisma. Sau khi cập nhật Nodemailer và ghim bản vá Effect cho Prisma, `npm audit --omit=dev` báo 0 lỗ hổng. [Nodemailer releases](https://github.com/nodemailer/nodemailer/releases) · [Advisory của Effect](https://github.com/advisories/GHSA-7589-6fvf-x4pw)
 
-## Roadmap và thiết kế dữ liệu
+## Thiết kế dữ liệu
 
-[Roadmap phát triển](Eventra-Development-Roadmap/Eventra-Roadmap/README.md) định nghĩa 15 phase. [Thiết kế database](Eventra-Database-Design/Eventra-Database/README.md) nhóm SQL theo 13 mảng nghiệp vụ. Nhóm DB 01 là Auth/RBAC. Phase 01 của roadmap là nền tảng chạy ứng dụng.
-
-Phase 02 triển khai [ERD và quy tắc dữ liệu của MVP](backend/prisma/README.md). Schema Prisma áp dụng mô hình vé theo hạng và trạng thái từ roadmap. Dùng `db:migrate` để khởi tạo database ứng dụng. Các file SQL trong blueprint phục vụ việc tham khảo thiết kế trên cơ sở dữ liệu riêng.
+Xem [ERD và quy tắc dữ liệu của MVP](backend/prisma/README.md). Schema Prisma triển khai mô hình vé theo hạng. Dùng `db:migrate` để khởi tạo database ứng dụng.
