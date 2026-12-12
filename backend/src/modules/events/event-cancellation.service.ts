@@ -1,4 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
+import { releaseReservedTickets } from '../../database/ticket-reservations';
 import { BookingStatus, PaymentStatus, TicketStatus, type Prisma } from '../../generated/prisma/client';
 
 const CANCELLATION_REASON = 'EVENT_CANCELLED';
@@ -34,12 +35,7 @@ export class EventCancellationService {
       by: ['ticketTypeId'], where: { booking: pending }, _sum: { quantity: true }, orderBy: { ticketTypeId: 'asc' },
     });
     for (const item of held) {
-      const quantity = item._sum.quantity ?? 0;
-      const released = await tx.ticketInventory.updateMany({
-        where: { ticketTypeId: item.ticketTypeId, reserved: { gte: quantity } },
-        data: { reserved: { decrement: quantity } },
-      });
-      if (released.count !== 1) throw new ConflictException('Reserved tickets require reconciliation before cancellation');
+      await releaseReservedTickets(tx, item.ticketTypeId, item._sum.quantity ?? 0);
     }
     await tx.booking.updateMany({ where: pending, data: { status: BookingStatus.CANCELLED } });
   }

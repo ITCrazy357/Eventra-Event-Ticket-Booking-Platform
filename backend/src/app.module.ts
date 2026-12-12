@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnvironment } from './config/environment';
 import { AuthModule } from './modules/auth/auth.module';
+import { BookingsModule } from './modules/bookings/bookings.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { EventsModule } from './modules/events/events.module';
 import { HealthModule } from './modules/health/health.module';
@@ -17,6 +18,7 @@ import { VenuesModule } from './modules/venues/venues.module';
     CategoriesModule,
     VenuesModule,
     EventsModule,
+    BookingsModule,
   ],
 })
 export class AppModule {}

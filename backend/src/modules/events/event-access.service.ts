@@ -9,13 +9,18 @@ import { OrganizersService } from '../organizers/organizers.service';
 export class EventAccessService {
   constructor(private readonly prisma: PrismaService, private readonly organizers: OrganizersService) {}
 
-  async lockEvent(tx: Prisma.TransactionClient, eventId: string, organizerId?: string): Promise<Event> {
+  async lockEvent(tx: Prisma.TransactionClient, eventId: string, organizerId?: string, mode: 'write' | 'shared' = 'write'): Promise<Event> {
     const scope = organizerId ? Prisma.sql`AND organizer_id = ${organizerId}::uuid` : Prisma.empty;
+    const rowLock = mode === 'shared' ? Prisma.sql`FOR SHARE` : Prisma.sql`FOR UPDATE`;
     const rows = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM events WHERE id = ${eventId}::uuid ${scope} FOR UPDATE
+      SELECT id FROM events WHERE id = ${eventId}::uuid ${scope} ${rowLock}
     `;
     if (rows.length === 0) throw new NotFoundException('Event not found');
     return tx.event.findUniqueOrThrow({ where: { id: eventId } });
+  }
+
+  lockForBooking(tx: Prisma.TransactionClient, eventId: string): Promise<Event> {
+    return this.lockEvent(tx, eventId, undefined, 'shared');
   }
 
   assertEditable(event: Event): void {

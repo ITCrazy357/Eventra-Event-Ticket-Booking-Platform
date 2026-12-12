@@ -18,5 +18,6 @@ import { TicketTypesService } from './ticket-types/ticket-types.service';
   imports: [AuthModule, DatabaseModule, OrganizersModule],
   controllers: [AdminEventsController, OrganizerEventsController, PublicEventsController, TicketTypesController],
   providers: [EventAccessService, EventCancellationService, EventLifecycleService, EventMediaService, EventsQueryService, EventsService, TicketTypesService],
+  exports: [EventAccessService],
 })
 export class EventsModule {}

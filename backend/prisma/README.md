@@ -37,7 +37,7 @@ erDiagram
 - Giá hiện tại nằm ở `ticket_types.price`. Khi đặt vé, giá chụp tại thời điểm đó được ghi vào `booking_items.unit_price` và tổng vào `bookings.total_amount` trong cùng transaction. Các số tiền là `bigint` theo đơn vị đồng VND. Khi trả về JSON, chuyển sang chuỗi thập phân để giữ nguyên độ chính xác.
 - `ticket_inventory` lưu `capacity`, `reserved` và `sold`. Tính số vé còn lại bằng `capacity - reserved - sold`. PostgreSQL từ chối số âm và tổng giữ cộng bán vượt sức chứa. Service tạo hạng vé và bản ghi tồn kho trong cùng transaction.
 - Booking mặc định ở `PENDING_PAYMENT`. PostgreSQL đặt `expires_at = created_at + 10 phút` và kiểm tra cả hai cột bằng `CHECK`. Các chuyển trạng thái giữ, xác nhận, hủy và hết hạn cập nhật booking cùng tồn kho trong một transaction. Giao dịch phối hợp với trạng thái sự kiện khóa event trước, sau đó booking theo ID và tồn kho theo ID hạng vé. Worker hết hạn cập nhật có điều kiện theo trạng thái và thời điểm hết hạn để chạy lại an toàn.
-- FK ghép buộc địa điểm thuộc organizer của sự kiện và buộc hạng vé trong booking item thuộc cùng sự kiện với booking. Khóa duy nhất `(user_id, request_key)` hỗ trợ gửi lại yêu cầu đặt vé. Phase 05 sẽ kiểm tra payload của yêu cầu gửi lại và tổng tiền từ các dòng đặt vé.
+- FK ghép buộc địa điểm thuộc organizer của sự kiện và buộc hạng vé trong booking item thuộc cùng sự kiện với booking. Khóa duy nhất `(user_id, request_key)` hỗ trợ gửi lại yêu cầu. Phase 05 đối chiếu sự kiện và số lượng từng hạng khi gửi lại, rồi tính tổng tiền từ giá được chụp trong giao dịch đặt vé.
 
 ## Trạng thái nghiệp vụ
 
