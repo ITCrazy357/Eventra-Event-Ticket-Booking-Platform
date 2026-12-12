@@ -1,0 +1,39 @@
+import Joi from 'joi';
+
+export interface Environment {
+  HOST: string;
+  PORT: number;
+  DATABASE_URL: string;
+  REDIS_URL: string;
+}
+
+const environmentSchema = Joi.object<Environment>({
+  HOST: Joi.string().hostname().default('127.0.0.1'),
+  PORT: Joi.number().integer().port().min(1).default(3000),
+  DATABASE_URL: Joi.string().uri({ scheme: ['postgresql', 'postgres'] }).required(),
+  REDIS_URL: Joi.string().uri({ scheme: ['redis', 'rediss'] }).required(),
+});
+
+export function validateEnvironment(raw: Record<string, unknown>): Environment {
+  const { value, error } = environmentSchema.validate(raw, {
+    abortEarly: false,
+    allowUnknown: true,
+  });
+
+  if (error) {
+    const keys = [...new Set(error.details.map(({ path }) => path.join('.')))];
+    throw new Error(`Invalid or missing environment variables: ${keys.join(', ')}`);
+  }
+
+  const database = new URL(value.DATABASE_URL);
+  if (!database.hostname || database.pathname.length <= 1) {
+    throw new Error('DATABASE_URL must include a host and database name');
+  }
+
+  const redis = new URL(value.REDIS_URL);
+  if (!redis.hostname || !/^\/(?:\d+)?$/.test(redis.pathname || '/')) {
+    throw new Error('REDIS_URL must include a host and may specify a numeric database index');
+  }
+
+  return value;
+}
