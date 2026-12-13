@@ -293,6 +293,45 @@ npm --prefix backend run test:tickets
 
 Ngày 2026-12-12, 7 ca vé QR và 41 bài hồi quy pass trên PostgreSQL với IPN có chữ ký thử nghiệm và Mailpit local. Hai lượt check-in đồng thời chỉ ghi một check-in. Vé `VOID` bị từ chối. Kiểm thử cũng xác nhận quyền xem vé, gửi lại email, phát hành từng lô và một lượt cron tự chạy. Kiểm tra migration trên database trống khớp schema Prisma.
 
+## Tranh chấp tồn kho Phase 08
+
+PostgreSQL giữ vé bằng một lệnh `UPDATE` có điều kiện `capacity - reserved - sold >= quantity`, trong cùng giao dịch với bản ghi booking. Ở mức cô lập `Read Committed`, PostgreSQL kiểm tra lại điều kiện trên phiên bản mới nhất của hàng sau khi chờ giao dịch khác. Khi cần khóa nhiều hạng vé, luồng đặt và giải phóng vé duyệt theo ID hạng vé. Kết quả thử tải bên dưới đủ để chọn PostgreSQL làm nơi xử lý tranh chấp trong phase này. [PostgreSQL Read Committed](https://www.postgresql.org/docs/16/transaction-iso.html#XACT-READ-COMMITTED)
+
+Các giao dịch tạo booking, giải phóng lượt giữ, ghi nhận IPN và cập nhật sự kiện của organizer thử tối đa ba lần khi PostgreSQL hủy giao dịch do deadlock hoặc xung đột ghi. Mỗi lần thử chạy lại cả giao dịch sau một khoảng chờ ngắn có ngẫu nhiên. Luồng đặt vé trả `409` với `error.code: SOLD_OUT` khi hạng vé thiếu tồn kho. Bài tải đếm riêng kết quả này, lỗi hạ tầng (timeout, lỗi kết nối hoặc HTTP `5xx`) và các phản hồi bất thường khác. [PostgreSQL deadlocks](https://www.postgresql.org/docs/16/explicit-locking.html#LOCKING-DEADLOCKS) · [Mã lỗi Prisma](https://www.prisma.io/docs/orm/v7/reference/error-reference#p2034)
+
+### Chạy lại kiểm thử
+
+Từ thư mục gốc, mở PowerShell với Docker Compose và k6 trên `PATH`. Dùng database test riêng. Nếu đã tùy chỉnh cấu hình Compose, điền tài khoản và cổng PostgreSQL tương ứng vào URL.
+
+```powershell
+docker compose up -d --wait
+docker compose exec -T postgres createdb -U eventra eventra_concurrency_test
+$env:EVENTRA_TEST_DATABASE_URL = 'postgresql://eventra:eventra_local_only@127.0.0.1:5433/eventra_concurrency_test'
+$env:DATABASE_URL = $env:EVENTRA_TEST_DATABASE_URL
+npm --prefix backend run db:migrate
+npm --prefix backend run db:seed
+npm --prefix backend run test:concurrency
+npm --prefix backend run test:load:bookings
+```
+
+Bài tải tự tạo hạng vé 100 suất, khởi động API riêng trên `127.0.0.1` và đăng nhập bằng tài khoản test. k6 dùng 20 VU chạy tổng cộng 1.000 lượt `POST /api/v1/bookings`, mỗi lượt giữ một vé với một key riêng. Script kiểm tra lại PostgreSQL sau khi k6 kết thúc. [k6 shared iterations](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/shared-iterations/) · [k6 thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/)
+
+### Kết quả ngày 2026-12-13
+
+Thử nghiệm cô lập tái hiện lỗi đọc rồi ghi từ dữ liệu cũ. Cả 8 giao dịch cùng chấp nhận lượt giữ cho một suất, trong khi bộ đếm tồn kho chỉ ghi nhận một. Với 1.000 yêu cầu, 10 worker và 100 suất trên cùng một hàng PostgreSQL, kết quả một lượt đo là
+
+| Cách giữ vé | Giữ thành công | Hết vé | Chạm giới hạn thử lại | Thời gian |
+| --- | ---: | ---: | ---: | ---: |
+| Khóa hàng bằng `SELECT FOR UPDATE` | 100 | 900 | 0 | 3.017 ms |
+| So khớp `version`, tối đa 10 lần thử | 100 | 868 | 32 | 993 ms |
+| `UPDATE` có điều kiện | 100 | 900 | 0 | 389 ms |
+
+Bài thử hàng tồn kho đo riêng các thao tác SQL. Chênh lệch thời gian giữa các cách phụ thuộc vào số lần gửi truy vấn và mức tranh chấp của lượt chạy.
+
+Với API local, k6 2.3.0 gửi đủ 1.000 yêu cầu ở 20 VU. API trả 100 lượt `201`, 900 lượt `409 SOLD_OUT`, 0 lỗi hạ tầng và 0 phản hồi bất thường. PostgreSQL ghi đúng 100 booking chờ thanh toán, mỗi booking một vé, với `reserved=100` và `sold=0`. Lượt chạy mất khoảng 8 giây và có p95 HTTP 323 ms, tính trên cả phản hồi tạo đơn và hết vé.
+
+Build và 52 ca kiểm thử đều qua. Ca deadlock thật kiểm tra hai giao dịch khóa cùng hai hàng theo thứ tự ngược nhau. Với truy vấn SQL thô, Prisma 7.10.1 báo `P2010` và đặt SQLSTATE trong lỗi của adapter PostgreSQL. Test xác nhận giao dịch bị hủy được thử lại toàn bộ, lỗi lặp lại dừng ở lần thứ ba và lỗi SQL khác được trả ngay.
+
 ## Thiết kế dữ liệu
 
 Xem [ERD và quy tắc dữ liệu của MVP](backend/prisma/README.md). Schema Prisma triển khai mô hình vé theo hạng. Dùng `db:migrate` để khởi tạo database ứng dụng.
