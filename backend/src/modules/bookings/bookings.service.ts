@@ -24,7 +24,7 @@ export class BookingsService {
     const quantities = new Map(body.items.map(({ ticketTypeId, quantity }) => [ticketTypeId.toLowerCase(), quantity]));
     if (quantities.size !== body.items.length) throw new BadRequestException('Each ticket type must appear only once');
 
-    return this.prisma.$transaction(async (tx) => {
+    return this.prisma.transactionWithRetry(async (tx) => {
       // Queue only matching user/key requests, even when the original booking does not exist yet.
       const scope = `eventra:booking:${userId}:${key}`;
       await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${scope}, 0))`;
@@ -75,7 +75,7 @@ export class BookingsService {
         include: BOOKING_ITEMS,
       });
       return { booking: bookingDetails(booking), replayed: false };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    });
   }
 
   async list(userId: string, query: BookingQuery) {

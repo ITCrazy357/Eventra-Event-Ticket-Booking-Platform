@@ -7,7 +7,9 @@ export async function reserveTickets(tx: Prisma.TransactionClient, ticketTypeId:
     SET reserved = reserved + ${quantity}::integer
     WHERE ticket_type_id = ${ticketTypeId}::uuid AND capacity::bigint - reserved - sold >= ${quantity}
   `;
-  if (changed !== 1) throw new ConflictException('Not enough tickets available');
+  if (changed !== 1) {
+    throw new ConflictException({ code: 'SOLD_OUT', message: 'Not enough tickets available', error: 'Conflict' });
+  }
 }
 
 export async function releaseReservedTickets(tx: Prisma.TransactionClient, ticketTypeId: string, quantity: number): Promise<void> {

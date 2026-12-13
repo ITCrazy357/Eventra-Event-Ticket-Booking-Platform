@@ -154,6 +154,9 @@ test('concurrent bookings stop at available inventory', async () => {
   const { eventId, ids: [id] } = await fixture([{ capacity: 3, sold: 1 }]);
   const responses = await Promise.all(Array.from({ length: 6 }, (_, index) => create(eventId, [line(id)], { user: index % 2 ? owner : other })));
   assert.deepEqual(responses.map(({ status }) => status).sort(), [201, 201, 409, 409, 409, 409]);
+  for (const response of responses.filter(({ status }) => status === 409)) {
+    assert.equal((await response.json()).error.code, 'SOLD_OUT');
+  }
   assert.deepEqual(await stock(id), { capacity: 3, reserved: 2, sold: 1 });
 });
 

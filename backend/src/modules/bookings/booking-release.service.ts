@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { BookingStatus, Prisma } from '../../generated/prisma/client';
+import { BookingStatus } from '../../generated/prisma/client';
 import { EventAccessService } from '../events/event-access.service';
 import { bookingClock } from './booking-clock';
 import { lockBooking } from './lock-booking';
@@ -25,7 +25,7 @@ export class BookingReleaseService {
   }
 
   private release({ id, eventId }: BookingTarget, userId?: string): Promise<boolean> {
-    return this.prisma.$transaction(async (tx) => {
+    return this.prisma.transactionWithRetry(async (tx) => {
       await this.events.lockForBooking(tx, eventId);
       const booking = await lockBooking(tx, id, eventId, { userId, skipLocked: !userId });
       if (!booking) {
@@ -48,6 +48,6 @@ export class BookingReleaseService {
       if (settled) throw new ConflictException('A pending booking with an applied payment requires reconciliation');
 
       return releaseBookingHold(tx, id, expired ? BookingStatus.EXPIRED : BookingStatus.CANCELLED, now);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    });
   }
 }

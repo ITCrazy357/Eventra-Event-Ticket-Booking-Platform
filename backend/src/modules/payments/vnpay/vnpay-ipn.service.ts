@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../database/prisma.service';
 import { confirmReservedTickets } from '../../../database/ticket-reservations';
-import { BookingStatus, EventStatus, OutboxEventType, PaymentStatus, Prisma, type Payment } from '../../../generated/prisma/client';
+import { BookingStatus, EventStatus, OutboxEventType, PaymentStatus, type Payment, type Prisma } from '../../../generated/prisma/client';
 import { bookingClock } from '../../bookings/booking-clock';
 import type { LockedBooking } from '../../bookings/lock-booking';
 import { releaseBookingHold } from '../../bookings/release-booking-hold';
@@ -46,7 +46,7 @@ export class VnpayIpnService {
       });
       if (!candidate) return IPN.unknown;
 
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.prisma.transactionWithRetry(async (tx) => {
         const { booking, event } = await lockPaymentBooking(tx, this.events, candidate.bookingId, candidate.booking.eventId);
         const payment = await tx.payment.findUnique({ where: { id: candidate.id } });
         if (!payment) return IPN.unknown;
@@ -54,7 +54,7 @@ export class VnpayIpnService {
           return IPN.wrongAmount;
         }
         return this.recordOutcome(tx, booking, event.status, payment, outcome);
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+      });
     } catch {
       this.logger.warn('A VNPay IPN could not be recorded');
       return IPN.retry;

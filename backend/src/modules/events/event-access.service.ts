@@ -35,7 +35,7 @@ export class EventAccessService {
     user: AuthenticatedUser,
     operation: (tx: Prisma.TransactionClient, event: Event) => Promise<T>,
   ): Promise<T> {
-    return catalogWrite(() => this.prisma.$transaction(async (tx) => {
+    return catalogWrite(() => this.prisma.transactionWithRetry(async (tx) => {
       await this.organizers.assertManaged(organizerId, user, tx);
       const event = await this.lockEvent(tx, eventId, organizerId);
       return operation(tx, event);
