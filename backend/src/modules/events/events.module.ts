@@ -3,6 +3,7 @@ import { DatabaseModule } from '../../database/database.module';
 import { AuthModule } from '../auth/auth.module';
 import { OrganizersModule } from '../organizers/organizers.module';
 import { AdminEventsController } from './admin-events.controller';
+import { CatalogCacheService } from './catalog-cache.service';
 import { EventAccessService } from './event-access.service';
 import { EventCancellationService } from './event-cancellation.service';
 import { EventLifecycleService } from './event-lifecycle.service';
@@ -17,7 +18,10 @@ import { TicketTypesService } from './ticket-types/ticket-types.service';
 @Module({
   imports: [AuthModule, DatabaseModule, OrganizersModule],
   controllers: [AdminEventsController, OrganizerEventsController, PublicEventsController, TicketTypesController],
-  providers: [EventAccessService, EventCancellationService, EventLifecycleService, EventMediaService, EventsQueryService, EventsService, TicketTypesService],
+  providers: [
+    CatalogCacheService, EventAccessService, EventCancellationService, EventLifecycleService, EventMediaService,
+    EventsQueryService, EventsService, TicketTypesService,
+  ],
   exports: [EventAccessService],
 })
 export class EventsModule {}

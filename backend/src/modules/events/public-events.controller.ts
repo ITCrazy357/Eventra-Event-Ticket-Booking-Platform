@@ -1,5 +1,6 @@
-import { Controller, Get, Header, Param, Query } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { EventMediaService } from './event-media.service';
 import { EventsQueryService } from './events-query.service';
 import { PublicEventQuery } from './events.dto';
@@ -10,8 +11,10 @@ export class PublicEventsController {
   constructor(private readonly events: EventsQueryService, private readonly media: EventMediaService) {}
 
   @Get()
-  list(@Query() query: PublicEventQuery) {
-    return this.events.listPublic(query);
+  async list(@Query() query: PublicEventQuery, @Res({ passthrough: true }) response: Response) {
+    const { data, cache } = await this.events.listPublic(query);
+    response.setHeader('X-Catalog-Cache', cache);
+    return data;
   }
 
   @Get(':slug/banner')

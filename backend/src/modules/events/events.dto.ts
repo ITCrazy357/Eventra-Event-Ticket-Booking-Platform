@@ -90,6 +90,11 @@ export class PublicEventQuery extends EventQuery {
   @IsOptional()
   @IsIn(PUBLIC_EVENT_STATUSES)
   status?: EventStatus;
+
+  @ApiPropertyOptional({ description: 'Use start for the first cursor page, then use nextCursor from the response' })
+  @IsOptional()
+  @Matches(/^(?:start|[A-Za-z0-9_-]{1,100})$/)
+  cursor?: string;
 }
 
 export class ManagedEventQuery extends EventQuery {

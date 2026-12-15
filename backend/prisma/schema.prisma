@@ -240,7 +240,15 @@ model Event {
   @@index([organizerId])
   @@index([venueId, organizerId])
   @@index([categoryId, status, startsAt])
+  @@index([startsAt, id])
   @@map("events")
+}
+
+model CatalogCacheRevision {
+  id       Int    @id
+  revision String @db.Uuid
+
+  @@map("catalog_cache_revision")
 }
 
 model EventStaff {

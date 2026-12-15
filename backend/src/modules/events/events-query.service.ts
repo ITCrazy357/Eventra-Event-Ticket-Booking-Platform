@@ -4,7 +4,11 @@ import { PrismaService } from '../../database/prisma.service';
 import { EventStatus, type Prisma } from '../../generated/prisma/client';
 import type { AuthenticatedUser } from '../auth/access/access-token';
 import { OrganizersService } from '../organizers/organizers.service';
+import { CatalogCacheService } from './catalog-cache.service';
+import { decodeCatalogCursor, encodeCatalogCursor } from './catalog-cursor';
 import { PUBLIC_EVENT_STATUSES, type ManagedEventQuery, type PublicEventQuery } from './events.dto';
+
+const EVENT_ORDER: Prisma.EventOrderByWithRelationInput[] = [{ startsAt: 'asc' }, { id: 'asc' }];
 
 const EVENT_CARD = {
   id: true,
@@ -43,12 +47,47 @@ function searchFilters(query: PublicEventQuery | ManagedEventQuery): Prisma.Even
 
 @Injectable()
 export class EventsQueryService {
-  constructor(private readonly prisma: PrismaService, private readonly organizers: OrganizersService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly organizers: OrganizersService,
+    private readonly catalogCache: CatalogCacheService,
+  ) {}
 
-  async listPublic(query: PublicEventQuery) {
+  listPublic(query: PublicEventQuery) {
     const where = { ...searchFilters(query), status: query.status ?? { in: PUBLIC_EVENT_STATUSES } };
-    const result = await this.findPage(where, query);
-    return pageResult(result.items.map(publicCard), result.total, query);
+    const { cursor, page, limit, q, from, to, categoryId } = query;
+    if (cursor && page !== 1) throw new BadRequestException('Use either page or cursor pagination');
+    const position = cursor ? decodeCatalogCursor(cursor) : undefined;
+    const cacheable = page === 1 && limit === 20 && !q && !from && !to && !categoryId && !position;
+    const status = query.status ?? 'all';
+    const variant = cacheable ? `${cursor ? 'cursor' : 'page'}:${status}` : undefined;
+
+    return this.catalogCache.read(variant, async () => {
+      if (cursor) return this.findCursorPage(where, limit, position);
+      const result = await this.findPage(where, query);
+      return pageResult(result.items.map(publicCard), result.total, query);
+    });
+  }
+
+  private async findCursorPage(
+    where: Prisma.EventWhereInput, limit: number, position: ReturnType<typeof decodeCatalogCursor>,
+  ) {
+    const after: Prisma.EventWhereInput | undefined = position && {
+      startsAt: { gte: position.startsAt },
+      OR: [
+        { startsAt: { gt: position.startsAt } },
+        { startsAt: position.startsAt, id: { gt: position.id } },
+      ],
+    };
+    const rows = await this.prisma.event.findMany({
+      where: { ...where, AND: after },
+      select: EVENT_CARD,
+      orderBy: EVENT_ORDER,
+      take: limit + 1,
+    });
+    const items = rows.slice(0, limit);
+    const nextCursor = rows.length > limit ? encodeCatalogCursor(items[limit - 1]) : null;
+    return { items: items.map(publicCard), limit, nextCursor };
   }
 
   async findPublic(slug: string) {
@@ -115,7 +154,7 @@ export class EventsQueryService {
       this.prisma.event.findMany({
         where,
         select: EVENT_CARD,
-        orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+        orderBy: EVENT_ORDER,
         skip: query.skip,
         take: query.limit,
       }),
