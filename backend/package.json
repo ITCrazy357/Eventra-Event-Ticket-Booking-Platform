@@ -19,6 +19,7 @@
     "test:tickets": "npm run build && node --test test/tickets.integration.cjs",
     "test:concurrency": "npm run build && node --test test/concurrency.integration.cjs",
     "test:load:bookings": "npm run build && node test/load/bookings.cjs",
+    "test:load:catalog": "npm run build && node test/load/catalog.cjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "npm run build && prisma db seed"

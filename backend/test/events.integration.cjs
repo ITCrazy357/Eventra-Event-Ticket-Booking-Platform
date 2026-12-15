@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { randomBytes, randomUUID } = require('node:crypto');
 const { after, before, test } = require('node:test');
+const { setTimeout: delay } = require('node:timers/promises');
 const { NestFactory } = require('@nestjs/core');
 const { CreateBucketCommand, DeleteBucketCommand, DeleteObjectCommand, ListObjectsV2Command, S3Client } = require('@aws-sdk/client-s3');
 const { Pool } = require('pg');
@@ -24,6 +25,7 @@ Object.assign(process.env, {
 
 const { AppModule } = require('../dist/app.module');
 const { configureApp } = require('../dist/configure-app');
+const { CatalogCacheService } = require('../dist/modules/events/catalog-cache.service');
 const { hashPassword } = require('../dist/modules/auth/auth-credentials');
 const pool = new Pool({ connectionString: database });
 const s3 = new S3Client({ region: 'us-east-1', endpoint, forcePathStyle: true, credentials });
@@ -49,9 +51,10 @@ async function createUser(role, passwordHash) {
   return { id: user.id, accessToken };
 }
 
-async function request(path, status, { method = 'GET', body, user } = {}) {
+async function request(path, status, { method = 'GET', body, user, key } = {}) {
   const headers = {};
   if (user) headers.authorization = `Bearer ${user.accessToken}`;
+  if (key) headers['idempotency-key'] = key;
   let content = body;
   if (body && !(body instanceof FormData)) {
     headers['content-type'] = 'application/json';
@@ -245,6 +248,63 @@ test('review, sale windows and public catalog filters follow event state', async
   assert.equal((await json(`/events/${event.slug}`, 200)).ticketTypes.find(({ id }) => id === ticket.id).canBook, false);
 });
 
+test('public cache coalesces cold reads and refreshes committed catalog edits', async () => {
+  const cache = app.get(CatalogCacheService);
+  const variant = `fixture-${suffix}`;
+  let loads = 0;
+  const read = () => cache.read(variant, async () => {
+    loads++;
+    await delay(120);
+    return { items: [], limit: 20 };
+  });
+  const results = await Promise.all(Array.from({ length: 8 }, read));
+  assert.equal(loads, 1);
+  assert.equal(results.filter(({ cache }) => cache === 'MISS').length, 1);
+  assert.ok(results.some(({ cache }) => cache === 'COALESCED'));
+  assert.equal((await read()).cache, 'HIT');
+
+  const list = '/events?status=ON_SALE';
+  await request(list, 200);
+  const warm = await request(list, 200);
+  assert.equal(warm.headers.get('x-catalog-cache'), 'HIT');
+  assert.ok((await warm.json()).data.items.some(({ id }) => id === event.id));
+  await pool.query('UPDATE venues SET name = $1 WHERE id = $2', ['Renamed venue', venue.id]);
+  const fresh = await request(list, 200);
+  assert.equal(fresh.headers.get('x-catalog-cache'), 'MISS');
+  assert.equal((await fresh.json()).data.items.find(({ id }) => id === event.id).venue.name, 'Renamed venue');
+});
+
+test('Redis disconnect falls back to PostgreSQL and booking still updates live availability', async () => {
+  const cache = app.get(CatalogCacheService);
+  const list = '/events?status=ON_SALE';
+  assert.equal((await request(list, 200)).headers.get('x-catalog-cache'), 'HIT');
+  cache.onModuleDestroy();
+  try {
+    await pool.query('UPDATE venues SET name = $1 WHERE id = $2', ['Updated while offline', venue.id]);
+    const fallback = await request(list, 200);
+    assert.equal(fallback.headers.get('x-catalog-cache'), 'BYPASS');
+    assert.equal((await fallback.json()).data.items.find(({ id }) => id === event.id).venue.name, 'Updated while offline');
+
+    await pool.query("UPDATE ticket_types SET sale_ends_at = now() + interval '1 hour' WHERE id = $1", [ticket.id]);
+    const created = await json('/bookings', 201, {
+      method: 'POST', user: buyer, key: randomUUID(), body: { eventId: event.id, items: [{ ticketTypeId: ticket.id, quantity: 1 }] },
+    });
+    const detail = await json(`/events/${event.slug}`, 200);
+    assert.equal(detail.ticketTypes.find(({ id }) => id === ticket.id).available, 17);
+    await request(`/bookings/${created.id}/cancel`, 200, { method: 'POST', user: buyer });
+  } finally {
+    cache.onModuleInit();
+  }
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const response = await request(list, 200);
+    const v = (await response.json()).data.items.find(({ id }) => id === event.id).venue;
+    assert.equal(v.name, 'Updated while offline');
+    if (response.headers.get('x-catalog-cache') === 'HIT') return;
+    await delay(25);
+  }
+  assert.fail('Redis cache did not reconnect');
+});
+
 test('cancellation rolls back inconsistent payments and queues one refund per applied payment', async () => {
   const { rows: [hold, paid, inconsistent] } = await pool.query(
     `INSERT INTO bookings (user_id, event_id, request_key, total_amount, status)
@@ -286,6 +346,7 @@ test('cancellation rolls back inconsistent payments and queues one refund per ap
   assert.deepEqual((await pool.query('SELECT reserved, sold FROM ticket_inventory WHERE ticket_type_id = $1', [ticket.id])).rows[0], { reserved: 0, sold: 1 });
   await request(`/events/${event.slug}`, 404);
   await request(`/events/${event.slug}/banner`, 404);
+  assert.ok(!(await json('/events?status=ON_SALE', 200)).items.some(({ id }) => id === event.id));
 });
 
 test('an ended on-sale event can be completed', async () => {
@@ -297,4 +358,27 @@ test('an ended on-sale event can be completed', async () => {
   );
   assert.equal((await json(`${managementPath()}/${ended.id}/complete`, 200, { method: 'POST', user: owner })).status, 'COMPLETED');
   assert.equal((await json(`/events/${slug}`, 200)).status, 'COMPLETED');
+});
+
+test('cursor follows the same filtered order with tied times and a removed anchor', async () => {
+  const prefix = `cursor-${suffix}`;
+  await pool.query(`
+    INSERT INTO events (organizer_id, venue_id, category_id, title, slug, status, starts_at, ends_at)
+    SELECT $1, $2, $3, $4, $4 || '-' || n, 'PUBLISHED', $5, $6
+    FROM generate_series(1, 3) n
+  `, [organizerId, venue.id, category.id, prefix, minutes(90), minutes(120)]);
+  const path = `/events?q=${prefix}&status=PUBLISHED&limit=1`;
+  const legacy = await json(`/events?q=${prefix}&status=PUBLISHED`, 200);
+  assert.equal(legacy.total, 3);
+  const first = await json(`${path}&cursor=start`, 200);
+  assert.ok(first.nextCursor);
+  assert.equal(first.total, undefined);
+  assert.equal(first.items[0].id, legacy.items[0].id);
+  await pool.query('DELETE FROM events WHERE id = $1', [first.items[0].id]);
+  const second = await json(`${path}&cursor=${first.nextCursor}`, 200);
+  const third = await json(`${path}&cursor=${second.nextCursor}`, 200);
+  assert.deepEqual([...second.items, ...third.items], legacy.items.slice(1));
+  assert.equal(third.nextCursor, null);
+  await request(`${path}&cursor=invalid`, 400);
+  await request(`${path}&cursor=start&page=2`, 400);
 });

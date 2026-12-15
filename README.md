@@ -332,6 +332,50 @@ Với API local, k6 2.3.0 gửi đủ 1.000 yêu cầu ở 20 VU. API trả 100 
 
 Build và 52 ca kiểm thử đều qua. Ca deadlock thật kiểm tra hai giao dịch khóa cùng hai hàng theo thứ tự ngược nhau. Với truy vấn SQL thô, Prisma 7.10.1 báo `P2010` và đặt SQLSTATE trong lỗi của adapter PostgreSQL. Test xác nhận giao dịch bị hủy được thử lại toàn bộ, lỗi lặp lại dừng ở lần thứ ba và lỗi SQL khác được trả ngay.
 
+## Danh mục sự kiện và Redis Phase 09
+
+`GET /api/v1/events` vẫn hỗ trợ `page`, `limit` và trả tổng số sự kiện theo bộ lọc. Để dùng cursor, gửi `?cursor=start&limit=20`, rồi truyền `nextCursor` vào yêu cầu kế tiếp với cùng bộ lọc. Cursor đi theo cặp `startsAt, id`, trả `items`, `limit` và `nextCursor`, kết thúc khi `nextCursor` là `null`. PostgreSQL dùng index ghép cho thứ tự này. Prisma tải thông tin organizer, category và venue theo lô. [PostgreSQL B-tree và ORDER BY](https://www.postgresql.org/docs/16/indexes-ordering.html)
+
+Redis cache danh sách công khai ở trang đầu với `limit=20` và bộ lọc trạng thái tùy chọn. TTL dao động từ 25 đến 35 giây. Khi nhiều yêu cầu cùng gặp cache miss, mỗi tiến trình API gộp chúng thành một lượt đọc PostgreSQL cho cùng key. Header `X-Catalog-Cache` cho biết `HIT`, `MISS`, `COALESCED` hoặc `BYPASS`. [Redis cache-aside](https://redis.io/docs/latest/develop/use-cases/cache-aside/)
+
+Mỗi thay đổi danh mục tạo revision mới trong cùng giao dịch PostgreSQL. API đọc revision đó khi tra Redis, nên các key cũ hết hiệu lực ngay sau commit và sẽ tự hết TTL. Cách này tốn một truy vấn revision ngay cả khi cache hit, đổi lại cache phục hồi sau sự cố Redis vẫn trả dữ liệu của revision hiện tại. Trang chi tiết sự kiện và luồng giữ vé đọc tồn kho trực tiếp từ PostgreSQL. Khi Redis lỗi, danh sách cũng đọc từ PostgreSQL.
+
+### Chạy lại benchmark danh mục
+
+Từ thư mục gốc, dùng PowerShell với Docker Compose, Node.js và k6. Ví dụ dưới đây tạo database riêng với 100.000 sự kiện, trong đó có 60.000 sự kiện công khai.
+
+```powershell
+docker compose up -d --wait
+docker compose exec -T postgres createdb -U eventra eventra_catalog_test
+$env:EVENTRA_TEST_DATABASE_URL = 'postgresql://eventra:eventra_local_only@127.0.0.1:5433/eventra_catalog_test'
+$env:DATABASE_URL = $env:EVENTRA_TEST_DATABASE_URL
+npm --prefix backend run db:migrate
+npm --prefix backend run db:seed
+Get-Content -Raw backend/test/load/catalog-fixture.sql | docker compose exec -T postgres psql -X -U eventra -d eventra_catalog_test
+Get-Content -Raw backend/test/load/catalog-plan.sql | docker compose exec -T postgres psql -X -U eventra -d eventra_catalog_test
+npm --prefix backend run test:load:catalog
+```
+
+Để đo baseline, dùng mã từ commit `e0f31b3` với các script `backend/test/load/catalog*` và khởi tạo database bằng migration ở commit đó. Sau khi đo baseline, áp dụng migration Phase 09 trên cùng database rồi đo lại. Mỗi phiên bản chạy ba lượt. Mỗi lượt khởi động tải 5 giây, sau đó đo 20 giây ở 10 yêu cầu/giây. Workload gồm 90% trang đầu và 10% trang offset 2.000, giữ nguyên URL giữa hai phiên bản. Bài tải báo p50, p95, p99, lỗi, lượt bỏ qua và tỷ lệ cache hit ở trang đầu. [k6 constant arrival rate](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/)
+
+### Kết quả ngày 2026-12-15
+
+k6 2.3.0 đo trên Windows với PostgreSQL 16 và Redis 7 chạy trong Docker. Mỗi phiên bản hoàn thành 602 yêu cầu trong ba khoảng đo, với 0 lỗi HTTP và 0 lượt bị bỏ qua. Bảng lấy trung vị của các số đo từ ba lượt.
+
+| Chỉ số HTTP | Trước tối ưu | Sau tối ưu |
+| --- | ---: | ---: |
+| p50 toàn bộ | 60,97 ms | 6,20 ms |
+| p95 toàn bộ | 133,70 ms | 44,06 ms |
+| p99 toàn bộ | 170,56 ms | 66,61 ms |
+| p95 trang đầu | 127,02 ms | 7,80 ms |
+| p95 trang offset 2.000 | 133,70 ms | 75,37 ms |
+
+Trang đầu có **538/540 lượt cache hit (99,63%)** sau warm-up. Lần đọc trang đầu trước warm-up mất 65,4 ms ở baseline và 101,4 ms khi cache miss. Các lần dò tải ở 40 và 15 yêu cầu/giây có lượt bị k6 bỏ qua nên số liệu so sánh lấy từ mức 10 yêu cầu/giây.
+
+`EXPLAIN (ANALYZE, BUFFERS)` cho truy vấn chọn ID và thời gian của sự kiện công khai cho thấy trang đầu giảm từ 21,012 xuống 0,055 ms nhờ index. Truy vấn offset sâu giảm từ 35,866 xuống 22,813 ms nhưng vẫn duyệt 40.000 kết quả công khai. Truy vấn cursor tại cùng vị trí mất 0,132 ms và lấy 21 dòng để xác định còn trang kế tiếp. Đo riêng các trang ngoài cache ghi nhận 5 truy vấn PostgreSQL cho cả 1 và 25 sự kiện, gồm cả truy vấn đếm tổng và tải quan hệ. [PostgreSQL EXPLAIN](https://www.postgresql.org/docs/16/using-explain.html)
+
+Build, kiểm tra schema migration và 55 ca kiểm thử đều qua. Khi đổi endpoint Redis sang cổng không lắng nghe, 6 ca hồi quy đặt vé tiếp tục qua. k6 gửi 1.000 yêu cầu cho 100 suất và nhận 100 booking, 900 phản hồi `SOLD_OUT` cùng 0 lỗi hạ tầng. PostgreSQL ghi đúng 100 suất đang giữ.
+
 ## Thiết kế dữ liệu
 
 Xem [ERD và quy tắc dữ liệu của MVP](backend/prisma/README.md). Schema Prisma triển khai mô hình vé theo hạng. Dùng `db:migrate` để khởi tạo database ứng dụng.

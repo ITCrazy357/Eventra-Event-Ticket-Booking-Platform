@@ -34,6 +34,8 @@ export class DependencyHealthService implements OnModuleInit, OnModuleDestroy {
       connectTimeout: CHECK_TIMEOUT_MS,
       commandTimeout: CHECK_TIMEOUT_MS,
     });
+    // Readiness reports Redis outages. Suppress repeated client errors while reconnecting.
+    this.redis.on("error", () => undefined);
   }
 
   onModuleInit(): void {
