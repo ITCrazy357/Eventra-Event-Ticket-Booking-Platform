@@ -431,6 +431,54 @@ Ngày 2026-12-16, build, kiểm tra schema và 56 ca kiểm thử đều qua v�
 
 Bài tải giữ vé gửi đủ 1.000 yêu cầu khi endpoint Redis dành cho queue không kết nối được. PostgreSQL ghi đúng 100 booking cho 100 suất. API trả 900 lượt hết vé và 0 lỗi hạ tầng. `npm audit --omit=dev` ghi nhận 0 lỗ hổng runtime.
 
+## Realtime và bảo mật Phase 11
+
+Socket.IO nhận access token trong `auth.token` và kiểm tra phiên đăng nhập bằng cùng cơ chế với HTTP. Server tự đưa socket vào phòng của tài khoản đã xác thực. Khi booking đổi trạng thái, client của chủ đơn nhận `booking.updated` với `bookingId` và `status`. PostgreSQL phát tín hiệu sau commit, kể cả khi worker hết hạn giữ chỗ. Redis Adapter chuyển sự kiện giữa các tiến trình API. Khi mất Redis, mỗi tiến trình vẫn có thể phát đến các socket local. [Socket.IO rooms](https://socket.io/docs/v4/rooms/) · [Redis Adapter](https://socket.io/docs/v4/redis-adapter/) · [PostgreSQL NOTIFY](https://www.postgresql.org/docs/16/sql-notify.html)
+
+```js
+import { io } from 'socket.io-client';
+
+const socket = io('http://127.0.0.1:3000', {
+  transports: ['websocket'],
+  auth: { token: accessToken },
+});
+socket.on('booking.updated', ({ bookingId }) => {
+  // Refresh GET /api/v1/bookings/:id using the active access token.
+});
+```
+
+Đọc lại API khi kết nối lại hoặc nhận sự kiện. Socket ngắt khi JWT hết hạn, tài khoản mất quyền truy cập hoặc phiên bị thu hồi. Khi đổi access token, tạo lại kết nối với token vừa nhận. API booking và PostgreSQL là nguồn xác nhận trạng thái cuối cùng.
+
+| Phạm vi | Giới hạn |
+| --- | --- |
+| Tạo booking | 1.200 yêu cầu/phút theo IP và 25 yêu cầu/phút theo tài khoản trên mỗi tiến trình API. Vượt giới hạn trả `429`. |
+| Kết nối Socket.IO | 30 handshake/phút theo IP và 8 lần xác thực/phút theo tài khoản trên mỗi tiến trình API. |
+| Giữ chỗ | 3 booking `PENDING_PAYMENT` chưa hết hạn cho mỗi tài khoản trên mỗi sự kiện. Vượt giới hạn trả `409 HOLD_LIMIT`. |
+
+PostgreSQL khóa theo cặp tài khoản và sự kiện khi tạo lượt giữ. Gửi lại cùng `Idempotency-Key` vẫn trả booking đã tạo khi request nằm trong hạn mức API. Audit ghi mã booking và chuyển đổi trạng thái trong cùng giao dịch. Giá trị token, header ủy quyền và query thanh toán nằm ngoài dữ liệu audit và log lỗi HTTP. Các giới hạn IP dùng địa chỉ kết nối trực tiếp. [NestJS Throttler](https://docs.nestjs.com/security/rate-limiting)
+
+`CORS_ORIGINS` là danh sách origin HTTP/HTTPS chính xác, cách nhau bằng dấu phẩy. App dùng allowlist này cho HTTP và WebSocket. Helmet thêm header bảo mật cho API và Swagger. [NestJS Helmet](https://docs.nestjs.com/security/helmet) · [Socket.IO CORS](https://socket.io/docs/v4/handling-cors/)
+
+### Chạy lại kiểm thử
+
+Dùng PostgreSQL và Redis local, rồi chạy các lệnh sau từ thư mục gốc. Điền cổng PostgreSQL đang dùng vào URL.
+
+```powershell
+docker compose exec -T postgres createdb -U eventra eventra_realtime_test
+$env:EVENTRA_TEST_DATABASE_URL = 'postgresql://eventra:eventra_local_only@127.0.0.1:5433/eventra_realtime_test'
+$env:DATABASE_URL = $env:EVENTRA_TEST_DATABASE_URL
+npm --prefix backend run db:migrate
+npm --prefix backend run db:seed
+npm --prefix backend run test:realtime
+npm --prefix backend run test:load:bookings
+```
+
+Kiểm thử tích hợp mở hai API dùng chung Redis và xác nhận sự kiện đi qua Redis Adapter. Token sai và origin ngoài allowlist bị từ chối. Chỉ chủ booking nhận thông báo, rollback không phát sự kiện và logout ngắt các socket của phiên. Trong 8 request đồng thời của cùng tài khoản, PostgreSQL giữ đúng 3 booking. Sau khi hủy một booking, tài khoản có thể giữ suất mới.
+
+Bài tải k6 dùng 60 tài khoản test với phiên hợp lệ để đo tranh chấp tồn kho trong giới hạn mỗi tài khoản. Với 1.000 yêu cầu mua một vé, API trả 100 lượt tạo booking, 900 lượt `SOLD_OUT` và 0 lỗi hạ tầng. PostgreSQL ghi đúng 100 suất đang giữ trên 100 suất.
+
+Build, kiểm tra schema và 59 ca kiểm thử đều qua trên PostgreSQL 16, Redis 7 và Mailpit local. Lượt hồi quy đầu phát hiện test Foundation cần cập nhật kỳ vọng cho cấu hình CORS mặc định. Lượt chạy lại toàn bộ đã qua. `npm audit --omit=dev` ghi nhận 0 lỗ hổng runtime.
+
 ## Thiết kế dữ liệu
 
 Xem [ERD và quy tắc dữ liệu của MVP](backend/prisma/README.md). Schema Prisma triển khai mô hình vé theo hạng. Dùng `db:migrate` để khởi tạo database ứng dụng.
