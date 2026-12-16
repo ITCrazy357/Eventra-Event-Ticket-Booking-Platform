@@ -5,6 +5,7 @@ export interface Environment {
   PORT: number;
   DATABASE_URL: string;
   REDIS_URL: string;
+  QUEUE_REDIS_URL?: string;
   AUTH_JWT_SECRET: string;
   TICKET_QR_SECRET: string;
   SMTP_HOST: string;
@@ -32,6 +33,7 @@ const environmentSchema = Joi.object<Environment>({
   REDIS_URL: Joi.string()
     .uri({ scheme: ["redis", "rediss"] })
     .required(),
+  QUEUE_REDIS_URL: Joi.string().empty("").uri({ scheme: ["redis", "rediss"] }),
   AUTH_JWT_SECRET: Joi.string().min(32).max(256).required(),
   TICKET_QR_SECRET: Joi.string().hex().length(64).required(),
   SMTP_HOST: Joi.string().hostname().default("127.0.0.1"),
@@ -76,11 +78,12 @@ export function validateEnvironment(raw: Record<string, unknown>): Environment {
     throw new Error("DATABASE_URL must include a host and database name");
   }
 
-  const redis = new URL(value.REDIS_URL);
-  if (!redis.hostname || !/^\/(?:\d+)?$/.test(redis.pathname || "/")) {
-    throw new Error(
-      "REDIS_URL must include a host and may specify a numeric database index",
-    );
+  for (const key of ["REDIS_URL", "QUEUE_REDIS_URL"] as const) {
+    if (!value[key]) continue;
+    const redis = new URL(value[key]);
+    if (!redis.hostname || !/^\/(?:\d+)?$/.test(redis.pathname || "/")) {
+      throw new Error(`${key} must include a host and may specify a numeric database index`);
+    }
   }
 
   const vnpay = [value.VNPAY_TMN_CODE, value.VNPAY_HASH_SECRET, value.VNPAY_RETURN_URL];

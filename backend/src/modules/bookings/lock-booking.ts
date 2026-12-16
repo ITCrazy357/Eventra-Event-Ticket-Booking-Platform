@@ -7,16 +7,15 @@ export async function lockBooking(
   tx: Prisma.TransactionClient,
   id: string,
   eventId: string,
-  options: { userId?: string; skipLocked?: boolean } = {},
+  options: { userId?: string } = {},
 ): Promise<LockedBooking | undefined> {
   const owner = options.userId ? Prisma.sql`AND user_id = ${options.userId}::uuid` : Prisma.empty;
-  const skipLocked = options.skipLocked ? Prisma.sql`SKIP LOCKED` : Prisma.empty;
   const [booking] = await tx.$queryRaw<LockedBooking[]>`
     SELECT id, user_id AS "userId", status::text AS status,
            expires_at AS "expiresAt", total_amount AS "totalAmount"
     FROM bookings
     WHERE id = ${id}::uuid AND event_id = ${eventId}::uuid ${owner}
-    FOR UPDATE ${skipLocked}
+    FOR UPDATE
   `;
   return booking;
 }

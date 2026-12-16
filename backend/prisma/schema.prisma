@@ -76,6 +76,7 @@ enum PaymentStatus {
 enum OutboxEventType {
   BOOKING_CONFIRMED
   TICKETS_EMAIL
+  BOOKING_EXPIRY
 
   @@map("outbox_event_type")
 }
@@ -358,11 +359,13 @@ model OutboxEvent {
   bookingId   String          @map("booking_id") @db.Uuid
   createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   availableAt DateTime        @default(now()) @map("available_at") @db.Timestamptz(3)
+  dispatchAfter DateTime      @default(now()) @map("dispatch_after") @db.Timestamptz(3)
   processedAt DateTime?       @map("processed_at") @db.Timestamptz(3)
   booking     Booking         @relation(fields: [bookingId], references: [id], onDelete: Restrict)
 
   @@unique([type, bookingId])
   @@index([type, processedAt, availableAt])
+  @@index([processedAt, dispatchAfter, id])
   @@index([bookingId])
   @@map("outbox_events")
 }

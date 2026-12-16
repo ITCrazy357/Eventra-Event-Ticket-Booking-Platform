@@ -3,7 +3,6 @@ const { randomBytes, randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { after, before, test } = require('node:test');
 const { NestFactory } = require('@nestjs/core');
-const { SchedulerRegistry } = require('@nestjs/schedule');
 const { Pool } = require('pg');
 
 const database = process.env.EVENTRA_TEST_DATABASE_URL;
@@ -18,7 +17,7 @@ Object.assign(process.env, {
 const { AppModule } = require('../dist/app.module');
 const { configureApp } = require('../dist/configure-app');
 const { hashPassword } = require('../dist/modules/auth/auth-credentials');
-const { BOOKING_EXPIRATION_JOB, BookingExpirationJob } = require('../dist/modules/bookings/booking-expiration.job');
+const { BookingReleaseService } = require('../dist/modules/bookings/booking-release.service');
 const pool = new Pool({ connectionString: database });
 const password = 'eventra-booking-test-passphrase';
 let app, base, expiration, owner, other, organizer, organizerId, categoryId, venueId;
@@ -53,8 +52,7 @@ before(async () => {
   configureApp(app);
   await app.listen(0, '127.0.0.1');
   base = `${await app.getUrl()}/api/v1`;
-  expiration = app.get(BookingExpirationJob);
-  app.get(SchedulerRegistry).getCronJob(BOOKING_EXPIRATION_JOB).stop();
+  expiration = app.get(BookingReleaseService);
 
   const hash = await hashPassword(password);
   owner = await account('CUSTOMER', hash);
@@ -201,12 +199,13 @@ test('cancellation and repeated or overlapping expiration release each hold once
      WHERE id = ANY($1::uuid[])`, [[soon.id, due.id]],
   );
   const [, , cancelledDue] = await Promise.all([
-    expiration.run(), expiration.run(), expectResponse(request(`/bookings/${soon.id}/cancel`, { method: 'POST', user: owner }), 200),
+    expiration.expire(due), expiration.expire(due),
+    expectResponse(request(`/bookings/${soon.id}/cancel`, { method: 'POST', user: owner }), 200),
   ]);
   assert.equal(cancelledDue.status, 'EXPIRED');
   assert.equal((await expectResponse(request(`/bookings/${due.id}`, { user: other }), 200)).status, 'EXPIRED');
   assert.equal((await stock(id)).reserved, 2);
-  assert.equal(await expiration.run(), 0);
+  assert.equal(await expiration.expire(due), false);
   const cancel = () => expectResponse(request(`/bookings/${live.id}/cancel`, { method: 'POST', user: owner }), 200);
   const results = await Promise.all([cancel(), cancel()]);
   assert.deepEqual(results.map(({ status }) => status), ['CANCELLED', 'CANCELLED']);

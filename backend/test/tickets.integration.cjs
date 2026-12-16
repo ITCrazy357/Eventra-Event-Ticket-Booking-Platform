@@ -1,9 +1,10 @@
 const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
+const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 const { after, before, test } = require('node:test');
 const { NestFactory } = require('@nestjs/core');
-const { SchedulerRegistry } = require('@nestjs/schedule');
 const { Pool } = require('pg');
 const QRCode = require('qrcode');
 
@@ -32,12 +33,14 @@ const { AppModule } = require('../dist/app.module');
 const { configureApp } = require('../dist/configure-app');
 const { MailService } = require('../dist/mail/mail.service');
 const { hashPassword } = require('../dist/modules/auth/auth-credentials');
-const { TicketDeliveryJob, TICKET_DELIVERY_JOB } = require('../dist/modules/tickets/ticket-delivery.job');
+const { TicketEmailService } = require('../dist/modules/tickets/ticket-email.service');
+const { TicketIssuanceService } = require('../dist/modules/tickets/ticket-issuance.service');
+const { createQueueRedis, createQueues, queuePrefix } = require('../dist/queue/queues');
 const pool = new Pool({ connectionString: database });
 const inbox = `http://127.0.0.1:${process.env.EVENTRA_TEST_MAILPIT_PORT || '8026'}`;
 const password = 'eventra-ticket-test-passphrase';
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
-let app, base, delivery, cron, buyer, outsider, owner, staff, unassigned, externalStaff, organizerId, venueId, categoryId;
+let app, base, buyer, outsider, owner, staff, unassigned, externalStaff, organizerId, venueId, categoryId;
 let transactionSequence = Number(`7${Date.now()}`);
 
 async function request(path, { method = 'GET', user, body, key } = {}) {
@@ -70,10 +73,6 @@ before(async () => {
   configureApp(app);
   await app.listen(0, '127.0.0.1');
   base = `${await app.getUrl()}/api/v1`;
-  delivery = app.get(TicketDeliveryJob);
-  cron = app.get(SchedulerRegistry).getCronJob(TICKET_DELIVERY_JOB);
-  cron.stop();
-
   const hash = await hashPassword(password);
   buyer = await account('CUSTOMER', hash);
   outsider = await account('ORGANIZER', hash);
@@ -112,7 +111,7 @@ async function fixture({ quantity = 1, hoursUntilEvent = 1 } = {}) {
   const { data: booking } = await expectResponse(request('/bookings', {
     method: 'POST', user: buyer, key: randomUUID(), body: { eventId: event.id, items: [{ ticketTypeId: tier.id, quantity }] },
   }), 201);
-  return { eventId: event.id, bookingId: booking.id };
+  return { eventId: event.id, bookingId: booking.id, ticketTypeId: tier.id };
 }
 
 async function pay({ bookingId }) {
@@ -169,14 +168,28 @@ async function mailFor(bookingId) {
   return matching;
 }
 
+async function outbox(bookingId, type) {
+  const { rows: [event] } = await pool.query(
+    'SELECT id, processed_at FROM outbox_events WHERE booking_id=$1 AND type=$2', [bookingId, type],
+  );
+  return event;
+}
+
+async function deliver({ eventId, bookingId }) {
+  const pending = await outbox(bookingId, 'BOOKING_CONFIRMED');
+  if (pending && await app.get(TicketIssuanceService).issue({ id: pending.id, eventId, bookingId })) return;
+  const email = await outbox(bookingId, 'TICKETS_EMAIL');
+  if (email) await app.get(TicketEmailService).deliver(email.id, bookingId);
+}
+
 test('confirmed payment issues each QR once, emails it and lets only its owner retrieve it', async () => {
   const fixtureBooking = await fixture({ quantity: 2 });
-  await delivery.run();
+  await deliver(fixtureBooking);
   assert.deepEqual(await ticketRows(fixtureBooking.bookingId), []);
   const ipn = await confirm(fixtureBooking);
   assert.equal((await expectResponse(request(ipn), 200)).RspCode, '02');
-  await Promise.all([delivery.run(), delivery.run()]);
-  await delivery.run();
+  await Promise.all([deliver(fixtureBooking), deliver(fixtureBooking)]);
+  await deliver(fixtureBooking);
 
   const tickets = await ticketRows(fixtureBooking.bookingId);
   assert.deepEqual(tickets.map(({ sequence, status }) => [sequence, status]), [[1, 'ISSUED'], [2, 'ISSUED']]);
@@ -206,7 +219,7 @@ test('event staff assignment is scoped and check-in enforces membership and even
   const active = await fixture();
   const early = await fixture({ hoursUntilEvent: 3 });
   await confirm(active);
-  await delivery.run();
+  await deliver(active);
   const [ticket] = await ticketRows(active.bookingId);
   const token = codeFor(ticket.id);
 
@@ -236,7 +249,7 @@ test('simultaneous scans allow one check-in and append an audit record for each 
   const booking = await fixture();
   const otherEvent = await fixture();
   await confirm(booking);
-  await delivery.run();
+  await deliver(booking);
   const [ticket] = await ticketRows(booking.bookingId);
   await expectResponse(assign(booking.eventId), 204);
   await expectResponse(assign(otherEvent.eventId), 204);
@@ -262,7 +275,7 @@ test('simultaneous scans allow one check-in and append an audit record for each 
 test('void tickets are rejected and cancellation before issuance suppresses tickets and email', async () => {
   const issued = await fixture();
   await confirm(issued);
-  await delivery.run();
+  await deliver(issued);
   const [ticket] = await ticketRows(issued.bookingId);
   await expectResponse(assign(issued.eventId), 204);
   await pool.query("UPDATE tickets SET status='VOID' WHERE id=$1", [ticket.id]);
@@ -272,15 +285,14 @@ test('void tickets are rejected and cancellation before issuance suppresses tick
   const cancelled = await fixture();
   await confirm(cancelled);
   await expectResponse(request(`/organizers/${organizerId}/events/${cancelled.eventId}/cancel`, { method: 'POST', user: owner }), 200);
-  await delivery.run();
+  await deliver(cancelled);
   assert.deepEqual(await ticketRows(cancelled.bookingId), []);
   assert.deepEqual(await mailFor(cancelled.bookingId), []);
-  const { rows } = await pool.query('SELECT type, processed_at FROM outbox_events WHERE booking_id=$1', [cancelled.bookingId]);
-  assert.equal(rows.length, 1);
-  assert.ok(rows[0].processed_at);
+  assert.ok((await outbox(cancelled.bookingId, 'BOOKING_CONFIRMED')).processed_at);
+  assert.equal(await outbox(cancelled.bookingId, 'TICKETS_EMAIL'), undefined);
 });
 
-test('failed SMTP retries pending email while retaining the issued ticket and QR', async () => {
+test('failed SMTP leaves the email pending while retaining the issued ticket and QR', async () => {
   const booking = await fixture();
   await confirm(booking);
   const mail = app.get(MailService);
@@ -289,20 +301,17 @@ test('failed SMTP retries pending email while retaining the issued ticket and QR
   mail.send = async () => { attempts++; throw new Error('SMTP unavailable'); };
   let tickets;
   try {
-    await delivery.run();
-    await delivery.run();
+    await assert.rejects(deliver(booking), /Ticket email delivery failed/);
     assert.equal(attempts, 1);
     tickets = await ticketRows(booking.bookingId);
     assert.equal(tickets.length, 1);
     assert.deepEqual(await mailFor(booking.bookingId), []);
-    const { rows: [email] } = await pool.query("SELECT processed_at, available_at > now() AS delayed FROM outbox_events WHERE booking_id=$1 AND type='TICKETS_EMAIL'", [booking.bookingId]);
-    assert.deepEqual(email, { processed_at: null, delayed: true });
+    assert.equal((await outbox(booking.bookingId, 'TICKETS_EMAIL')).processed_at, null);
   } finally {
     mail.send = original;
   }
 
-  await pool.query("UPDATE outbox_events SET available_at=now() WHERE booking_id=$1 AND type='TICKETS_EMAIL'", [booking.bookingId]);
-  await delivery.run();
+  await deliver(booking);
   assert.deepEqual(await ticketRows(booking.bookingId), tickets);
   assert.equal((await mailFor(booking.bookingId)).length, 1);
 });
@@ -310,11 +319,11 @@ test('failed SMTP retries pending email while retaining the issued ticket and QR
 test('large orders resume in bounded batches and receive one confirmation email', async () => {
   const booking = await fixture({ quantity: 201 });
   await confirm(booking);
-  await delivery.run();
+  await deliver(booking);
   assert.equal((await ticketRows(booking.bookingId)).length, 200);
   assert.deepEqual(await mailFor(booking.bookingId), []);
-  await delivery.run();
-  await delivery.run();
+  await deliver(booking);
+  await deliver(booking);
   assert.deepEqual((await ticketRows(booking.bookingId)).map(({ sequence }) => sequence), Array.from({ length: 201 }, (_, i) => i + 1));
   const emails = await mailFor(booking.bookingId);
   assert.equal(emails.length, 1);
@@ -322,23 +331,160 @@ test('large orders resume in bounded batches and receive one confirmation email'
   assert.equal(emails[0].Attachments?.length ?? 0, 0);
 });
 
-test('the scheduled job automatically issues and sends a paid ticket', { timeout: 18_000 }, async () => {
-  const booking = await fixture();
-  await confirm(booking);
-  try {
-    cron.start();
-    const deadline = Date.now() + 14_000;
-    while (Date.now() < deadline) {
-      const { rows: [email] } = await pool.query("SELECT processed_at FROM outbox_events WHERE booking_id=$1 AND type='TICKETS_EMAIL'", [booking.bookingId]);
-      if (email?.processed_at) {
-        assert.equal((await ticketRows(booking.bookingId)).length, 1);
-        assert.equal((await mailFor(booking.bookingId)).length, 1);
-        return;
+async function until(label, read, timeout = 12_000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const result = await read();
+    if (result) return result;
+    await delay(200);
+  }
+  assert.fail(`Timed out waiting for ${label}`);
+}
+
+async function testQueues(t) {
+  const db = new URL(database);
+  const redisUrl = process.env.EVENTRA_TEST_QUEUE_REDIS_URL || 'redis://127.0.0.1:6380';
+  const redis = new URL(redisUrl);
+  assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(db.hostname) && db.pathname.endsWith('_test'));
+  assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(redis.hostname));
+  const env = { ...process.env, QUEUE_REDIS_URL: redisUrl };
+  const connection = createQueueRedis({ REDIS_URL: redisUrl });
+  connection.on('error', () => undefined);
+  const queues = createQueues(connection, queuePrefix(database));
+  t.after(async () => {
+    try {
+      for (const queue of Object.values(queues)) {
+        try { await queue.obliterate({ force: true }); } finally { await queue.close(); }
       }
-      await delay(250);
+    } finally {
+      connection.disconnect();
     }
-    assert.fail('A scheduled ticket delivery was not observed');
+  });
+  return { queues, env };
+}
+
+function startWorker(env) {
+  return spawn(process.execPath, ['dist/queue/worker.js'], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+}
+
+async function killProcess(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const stopped = once(child, 'exit');
+  assert.ok(child.kill('SIGKILL'));
+  await stopped;
+}
+
+test('worker crash preserves committed ticket batches and reconciliation restores a missing expiry job', { timeout: 110_000 }, async (t) => {
+  const { queues, env } = await testQueues(t);
+  const paid = await fixture({ quantity: 201 });
+  const hold = await fixture();
+  await confirm(paid);
+  const { id: expiryId } = await outbox(hold.bookingId, 'BOOKING_EXPIRY');
+  const { id: issuanceId } = await outbox(paid.bookingId, 'BOOKING_CONFIRMED');
+  await pool.query(`
+    WITH deadline AS (
+      UPDATE bookings SET created_at=now()-interval '9 minutes 40 seconds', expires_at=now()+interval '20 seconds'
+      WHERE id=$1 RETURNING expires_at
+    )
+    UPDATE outbox_events SET available_at=deadline.expires_at FROM deadline WHERE outbox_events.id=$2
+  `, [hold.bookingId, expiryId]);
+
+  // Block the second batch after the first batch commits, then kill the real worker.
+  await pool.query(`
+    CREATE FUNCTION pause_second_ticket_batch() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.sequence > 200 THEN PERFORM pg_advisory_xact_lock(7205610); END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER pause_second_ticket_batch BEFORE INSERT ON tickets
+    FOR EACH ROW EXECUTE FUNCTION pause_second_ticket_batch()
+  `);
+  const lock = await pool.connect();
+  let worker;
+  try {
+    await lock.query('SELECT pg_advisory_lock(7205610)');
+    worker = startWorker(env);
+    const delayed = await until('expiry job in delayed queue', async () => {
+      const job = await queues.BOOKING_EXPIRY.getJob(expiryId);
+      return job && await job.isDelayed() && job;
+    });
+    const firstBatch = await until('first batch committed', async () => {
+      const rows = await ticketRows(paid.bookingId);
+      return rows.length === 200 && rows;
+    });
+    assert.equal(await (await queues.BOOKING_CONFIRMED.getJob(issuanceId)).isActive(), true);
+    await killProcess(worker);
+    await delayed.remove();
+    assert.deepEqual(await ticketRows(paid.bookingId), firstBatch);
+    assert.equal(await outbox(paid.bookingId, 'TICKETS_EMAIL'), undefined);
+    await lock.query('SELECT pg_advisory_unlock(7205610)');
+
+    worker = startWorker(env);
+    await until('reissued job and email after worker restart', async () =>
+      (await outbox(paid.bookingId, 'TICKETS_EMAIL'))?.processed_at, 85_000);
+    const tickets = await ticketRows(paid.bookingId);
+    assert.equal(tickets.length, 201);
+    assert.deepEqual(tickets.slice(0, 200), firstBatch);
+    assert.equal((await mailFor(paid.bookingId)).length, 1);
+    await until('missing expiry job processed from outbox', async () =>
+      (await outbox(hold.bookingId, 'BOOKING_EXPIRY'))?.processed_at);
+    const { rows: [state] } = await pool.query(`
+      SELECT b.status, i.reserved, i.sold
+      FROM bookings b CROSS JOIN ticket_inventory i WHERE b.id = $1 AND i.ticket_type_id = $2
+    `, [hold.bookingId, hold.ticketTypeId]);
+    assert.deepEqual(state, { status: 'EXPIRED', reserved: 0, sold: 0 });
   } finally {
-    await cron.stop();
+    await killProcess(worker);
+    await lock.query('SELECT pg_advisory_unlock_all()');
+    lock.release();
+    await pool.query('DROP TRIGGER pause_second_ticket_batch ON tickets; DROP FUNCTION pause_second_ticket_batch()');
+  }
+});
+
+test('worker keeps failed email after five attempts and the retry command delivers it once', { timeout: 60_000 }, async (t) => {
+  const { queues, env } = await testQueues(t);
+  const paid = await fixture();
+  await confirm(paid);
+  let worker = startWorker({ ...env, SMTP_PORT: '1' });
+  let board;
+  try {
+    const failed = await until('email in failed queue', async () => {
+      const email = await outbox(paid.bookingId, 'TICKETS_EMAIL');
+      if (!email) return;
+      const job = await queues.TICKETS_EMAIL.getJob(email.id);
+      return job && await job.isFailed() && job;
+    }, 35_000);
+    assert.equal(failed.attemptsMade, 5);
+    assert.equal((await outbox(paid.bookingId, 'TICKETS_EMAIL')).processed_at, null);
+    const tickets = await ticketRows(paid.bookingId);
+    assert.equal(tickets.length, 1);
+    assert.deepEqual(await mailFor(paid.bookingId), []);
+
+    board = spawn(process.execPath, ['dist/queue/board.js'], {
+      env: { ...env, QUEUE_BOARD_PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    let output = '';
+    board.stdout.on('data', (chunk) => { output += chunk.toString(); });
+    const boardUrl = await until('Bull Board server', () => output.match(/http:\/\/127\.0\.0\.1:\d+\/queues/)?.[0]);
+    const response = await fetch(`${boardUrl}/api/queues?activeQueue=ticket-email&status=failed`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    assert.equal(response.status, 200);
+    const { queues: visibleQueues } = await response.json();
+    const emailQueue = visibleQueues.find(({ name }) => name === 'ticket-email');
+    assert.equal(emailQueue.readOnlyMode, true);
+    assert.ok(emailQueue.jobs.some(({ id }) => id === failed.id));
+
+    await killProcess(worker);
+    worker = startWorker(env);
+    const retry = spawn(process.execPath, ['dist/queue/retry.js', 'ticket-email', failed.id], { env, stdio: 'inherit' });
+    const [code] = await once(retry, 'exit');
+    assert.equal(code, 0);
+    await until('retried email acknowledged', async () => (await outbox(paid.bookingId, 'TICKETS_EMAIL')).processed_at);
+    assert.deepEqual(await ticketRows(paid.bookingId), tickets);
+    assert.equal((await mailFor(paid.bookingId)).length, 1);
+  } finally {
+    await killProcess(board);
+    await killProcess(worker);
   }
 });

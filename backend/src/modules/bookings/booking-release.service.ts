@@ -27,7 +27,7 @@ export class BookingReleaseService {
   private release({ id, eventId }: BookingTarget, userId?: string): Promise<boolean> {
     return this.prisma.transactionWithRetry(async (tx) => {
       await this.events.lockForBooking(tx, eventId);
-      const booking = await lockBooking(tx, id, eventId, { userId, skipLocked: !userId });
+      const booking = await lockBooking(tx, id, eventId, { userId });
       if (!booking) {
         if (userId) throw new NotFoundException('Booking not found');
         return false;

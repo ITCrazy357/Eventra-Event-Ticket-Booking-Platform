@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { pageResult } from '../../common/http/page.query';
 import { PrismaService } from '../../database/prisma.service';
 import { reserveTickets } from '../../database/ticket-reservations';
-import { EventStatus, Prisma } from '../../generated/prisma/client';
+import { EventStatus, OutboxEventType, Prisma } from '../../generated/prisma/client';
 import { EventAccessService } from '../events/event-access.service';
 import { BOOKING_HOLD_MS, bookingClock } from './booking-clock';
 import { bookingDetails, bookingSummary } from './booking-response';
@@ -62,6 +62,7 @@ export class BookingsService {
         throw new ConflictException('A requested ticket type is outside its sale window');
       }
 
+      const expiresAt = new Date(createdAt.getTime() + BOOKING_HOLD_MS);
       const booking = await tx.booking.create({
         data: {
           userId,
@@ -69,8 +70,9 @@ export class BookingsService {
           requestKey: key,
           totalAmount,
           createdAt,
-          expiresAt: new Date(createdAt.getTime() + BOOKING_HOLD_MS),
+          expiresAt,
           items: { createMany: { data: items } },
+          outboxEvents: { create: { type: OutboxEventType.BOOKING_EXPIRY, availableAt: expiresAt } },
         },
         include: BOOKING_ITEMS,
       });

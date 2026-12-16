@@ -17,17 +17,17 @@ export class TicketIssuanceService {
     private readonly qr: TicketQrService,
   ) {}
 
-  issue(message: { id: string; bookingId: string; eventId: string }): Promise<void> {
-    return this.prisma.$transaction(async (tx) => {
+  issue(message: { id: string; bookingId: string; eventId: string }): Promise<boolean> {
+    return this.prisma.transactionWithRetry(async (tx) => {
       const event = await this.events.lockEvent(tx, message.eventId, undefined, 'shared');
       const booking = await lockBooking(tx, message.bookingId, message.eventId);
       const pending = await tx.outboxEvent.findFirst({ where: { id: message.id, processedAt: null }, select: { id: true } });
-      if (!pending) return;
+      if (!pending) return false;
 
       const now = await bookingClock(tx);
       if (!booking || booking.status !== BookingStatus.CONFIRMED || event.status === EventStatus.CANCELLED) {
         await tx.outboxEvent.update({ where: { id: message.id }, data: { processedAt: now } });
-        return;
+        return false;
       }
 
       const paid = await tx.payment.findFirst({
@@ -37,15 +37,13 @@ export class TicketIssuanceService {
       if (!paid) throw new Error('Confirmed booking has no matching applied payment');
 
       const hasMore = await this.issueBatch(tx, booking.id);
-      if (hasMore) {
-        await tx.outboxEvent.update({ where: { id: message.id }, data: { availableAt: now } });
-        return;
-      }
+      if (hasMore) return true;
 
       await tx.outboxEvent.createMany({
         data: { bookingId: booking.id, type: OutboxEventType.TICKETS_EMAIL }, skipDuplicates: true,
       });
       await tx.outboxEvent.update({ where: { id: message.id }, data: { processedAt: now } });
+      return false;
     });
   }
 

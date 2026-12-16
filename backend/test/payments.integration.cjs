@@ -2,7 +2,6 @@ const assert = require('node:assert/strict');
 const { createHmac, randomBytes, randomUUID } = require('node:crypto');
 const { after, before, test } = require('node:test');
 const { NestFactory } = require('@nestjs/core');
-const { SchedulerRegistry } = require('@nestjs/schedule');
 const { Pool } = require('pg');
 
 const database = process.env.EVENTRA_TEST_DATABASE_URL;
@@ -22,8 +21,7 @@ Object.assign(process.env, {
 const { AppModule } = require('../dist/app.module');
 const { configureApp } = require('../dist/configure-app');
 const { hashPassword } = require('../dist/modules/auth/auth-credentials');
-const { BOOKING_EXPIRATION_JOB, BookingExpirationJob } = require('../dist/modules/bookings/booking-expiration.job');
-const { TICKET_DELIVERY_JOB } = require('../dist/modules/tickets/ticket-delivery.job');
+const { BookingReleaseService } = require('../dist/modules/bookings/booking-release.service');
 const pool = new Pool({ connectionString: database });
 const password = 'eventra-payment-test-passphrase';
 const checkout = (id) => `/bookings/${id}/payments/vnpay`;
@@ -93,9 +91,7 @@ before(async () => {
   configureApp(app);
   await app.listen(0, '127.0.0.1');
   base = `${await app.getUrl()}/api/v1`;
-  expiration = app.get(BookingExpirationJob);
-  app.get(SchedulerRegistry).getCronJob(BOOKING_EXPIRATION_JOB).stop();
-  app.get(SchedulerRegistry).getCronJob(TICKET_DELIVERY_JOB).stop();
+  expiration = app.get(BookingReleaseService);
 
   const hash = await hashPassword(password);
   buyer = await account('CUSTOMER', hash);
@@ -146,7 +142,7 @@ async function inventory(id) {
 async function state(booking, payment) {
   const { rows: [row] } = await pool.query(
     `SELECT b.status AS booking_status, p.status AS payment_status, p.applied_at, p.provider_payment_id,
-     (SELECT count(*)::int FROM outbox_events WHERE booking_id=b.id) AS outbox
+     (SELECT count(*)::int FROM outbox_events WHERE booking_id=b.id AND type='BOOKING_CONFIRMED') AS outbox
      FROM bookings b JOIN payments p ON p.booking_id=b.id WHERE p.id=$1 AND b.id=$2`, [payment.paymentId, booking.id],
   );
   return row;
@@ -234,7 +230,7 @@ test('payment after expiration queues a refund while preserving the next buyerâ€
   const { booking, body, ticketTypes: [id] } = await fixture({ capacity: 1 });
   const payment = await start(booking.id);
   await pool.query("UPDATE bookings SET created_at = now() - interval '20 minutes', expires_at = now() - interval '10 minutes' WHERE id=$1", [booking.id]);
-  assert.equal(await expiration.run(), 1);
+  assert.equal(await expiration.expire(booking), true);
   await request('/bookings', 201, { method: 'POST', user: other, key: randomUUID(), body });
 
   const late = callback(payment);
@@ -264,7 +260,7 @@ test('a delayed IPN expires an overdue hold even before the scheduler runs', asy
   assert.equal(recorded.payment_status, 'LATE_SUCCESS');
   assert.equal(recorded.outbox, 0);
   assert.deepEqual(await inventory(id), { reserved: 0, sold: 0 });
-  assert.equal(await expiration.run(), 0);
+  assert.equal(await expiration.expire(booking), false);
 });
 
 test('IPN rolls back partial settlement and can be retried after inventory reconciliation', async () => {
