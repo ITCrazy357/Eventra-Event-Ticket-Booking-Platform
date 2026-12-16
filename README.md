@@ -479,6 +479,30 @@ Bài tải k6 dùng 60 tài khoản test với phiên hợp lệ để đo tranh
 
 Build, kiểm tra schema và 59 ca kiểm thử đều qua trên PostgreSQL 16, Redis 7 và Mailpit local. Lượt hồi quy đầu phát hiện test Foundation cần cập nhật kỳ vọng cho cấu hình CORS mặc định. Lượt chạy lại toàn bộ đã qua. `npm audit --omit=dev` ghi nhận 0 lỗ hổng runtime.
 
+## Kiểm thử backend Phase 12
+
+Cài Node.js 22.22 trở lên trong nhánh 22 LTS và bật Docker Desktop ở chế độ Linux containers. Chạy từ thư mục gốc.
+
+```powershell
+npm --prefix backend ci
+npm --prefix backend run test:ci
+```
+
+Lệnh chạy TypeScript build và kiểm thử nhanh trước. Sau đó Testcontainers khởi tạo PostgreSQL 16, Redis 7, Mailpit và S3Mock trên các cổng riêng, áp dụng migration, kiểm tra schema và nạp seed. Các suite dùng dịch vụ tạm và tự dọn container khi kết thúc. Không cần tạo `.env` hay chạy Docker Compose trước. [Testcontainers for Node.js](https://node.testcontainers.org/quickstart/usage/)
+
+| Bộ kiểm thử | Phạm vi |
+| --- | --- |
+| Jest unit | Số tiền, thời điểm và kết quả giao dịch VNPay. |
+| Foundation | Khởi động, validation, readiness, Swagger và đóng kết nối khi Redis mất kết nối. |
+| Integration | Auth, schema, catalog, tồn kho đồng thời, callback lặp, hết hạn giữ chỗ, check-in đồng thời, worker retry và phục hồi sau khi Redis mất job. |
+| Supertest E2E | Đăng nhập, giữ vé cuối, thử mua khi đã hết vé, từ chối callback sai số tiền, xử lý hai callback hợp lệ cùng lúc và kiểm tra tồn kho, thanh toán, outbox trong PostgreSQL. |
+
+`npm --prefix backend test` chỉ build và chạy Jest unit cùng Foundation, phù hợp khi chưa bật Docker. Workflow **Backend CI** chạy toàn bộ suite khi push vào `main` và khi có pull request. [Jest](https://jestjs.io/docs/getting-started) · [GitHub Actions cho Node.js](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs)
+
+Kiểm thử khi Redis không kết nối được phát hiện promise đăng ký và hủy đăng ký kênh của Socket.IO có thể bị từ chối mà chưa được xử lý. Redis Adapter giữ lệnh đăng ký chờ kết nối và xử lý các promise bị từ chối khi đóng ứng dụng.
+
+Ca Supertest dùng runner `node:test` để Prisma tải module động như khi API chạy thật. Jest chạy các ca unit của thanh toán.
+
 ## Thiết kế dữ liệu
 
 Xem [ERD và quy tắc dữ liệu của MVP](backend/prisma/README.md). Schema Prisma triển khai mô hình vé theo hạng. Dùng `db:migrate` để khởi tạo database ứng dụng.
