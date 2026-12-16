@@ -1,6 +1,6 @@
 # Eventra
 
-Backend đặt vé sự kiện theo hạng vé, xây dựng dưới dạng modular monolith với NestJS. PostgreSQL lưu dữ liệu nghiệp vụ và quyết định tồn kho. Redis phục vụ cache và các luồng xử lý nền ở các phase sau.
+Backend đặt vé sự kiện theo hạng vé, xây dựng dưới dạng modular monolith với NestJS. PostgreSQL lưu dữ liệu nghiệp vụ và quyết định tồn kho. Redis phục vụ cache và hàng đợi BullMQ.
 
 ## Cấu trúc thư mục
 
@@ -24,6 +24,7 @@ Eventra/
 │   │   │   └── health/         # Liveness và readiness
 │   │   ├── common/http/       # Xử lý lỗi và định dạng phản hồi dùng chung
 │   │   ├── config/            # Kiểm tra biến môi trường
+│   │   ├── queue/             # Worker, đối soát outbox và Bull Board
 │   │   └── database/          # Prisma service, kết nối và seed
 │   └── test/                  # Kiểm thử API và tích hợp database
 ├── frontend/                   # Ứng dụng web
@@ -58,6 +59,8 @@ npm --prefix backend run start:dev
 ```
 
 Mở [Swagger UI](http://127.0.0.1:3000/docs) hoặc [OpenAPI JSON](http://127.0.0.1:3000/docs-json). Để chạy bản build, dùng `npm --prefix backend run build` rồi `npm --prefix backend start`.
+
+Mở terminal riêng và chạy `npm --prefix backend run start:worker` để xử lý hết hạn giữ chỗ, phát hành vé và gửi email vé. Worker dùng bản build trong `backend/dist`.
 
 | Endpoint | Kết quả |
 | --- | --- |
@@ -212,7 +215,7 @@ Mỗi hạng vé xuất hiện một lần trong `items` và số lượng phả
 
 Giao dịch đặt vé khóa theo tài khoản và key để xử lý retry, giữ khóa chia sẻ trên sự kiện và cập nhật tồn kho theo thứ tự ID hạng vé. Mỗi lần giữ vé cần thỏa `capacity - reserved - sold >= quantity`. API kiểm tra giờ bán theo đồng hồ PostgreSQL sau khi chờ khóa và chốt `expiresAt` đúng 10 phút kể từ `createdAt`. [PostgreSQL row-level locks](https://www.postgresql.org/docs/16/explicit-locking.html#LOCKING-ROWS) · [PostgreSQL date and time functions](https://www.postgresql.org/docs/16/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT)
 
-NestJS Schedule quét tối đa 100 đơn đến hạn mỗi 30 giây. Hủy hoặc hết hạn khóa đơn rồi cập nhật trạng thái và trả tồn kho trong cùng giao dịch. Khi worker nhận lại một đơn đã xử lý, tồn kho giữ nguyên. Bước thanh toán và phát hành vé được triển khai ở các phase tiếp theo. [NestJS Task Scheduling](https://docs.nestjs.com/techniques/task-scheduling)
+Worker nhận job hết hạn từ BullMQ rồi kiểm tra thời hạn và trạng thái booking bằng PostgreSQL. Hủy hoặc hết hạn khóa đơn rồi cập nhật trạng thái và trả tồn kho trong cùng giao dịch. Khi worker nhận lại một đơn đã xử lý, số vé chỉ được trả một lần. [BullMQ delayed jobs](https://docs.bullmq.io/guide/jobs/delayed)
 
 ### Kiểm thử đặt vé
 
@@ -243,7 +246,7 @@ Ngày 2026-12-12, 6/6 ca đặt vé và 27/27 kiểm thử hồi quy pass. Các 
 
 Giá lấy từ booking và được nhân 100 khi gửi VNPay. Đơn thanh toán qua VNPay cần tối thiểu 5.000 VND. IPN xác minh HMAC SHA-512, mã merchant, mã giao dịch và số tiền. Giao dịch thành công hợp lệ trước hạn chuyển booking sang `CONFIRMED`, chuyển tồn kho `reserved` sang `sold` và ghi một bản ghi `BOOKING_CONFIRMED` trong outbox. Job phát hành vé QR xử lý bản ghi này. [VNPay FAQ](https://sandbox.vnpayment.vn/apis/docs/faqs/) · [Đặc tả IPN](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html)
 
-Khoản thanh toán được ghi nhận sau hạn hoặc sau khi đơn đã hủy được đưa vào hàng hoàn tiền. Hệ thống giữ nguyên trạng thái và tồn kho của đơn đã hết hạn hoặc đã hủy. Khi IPN đến sau hạn mà cron chưa chạy, IPN giải phóng lượt giữ hết hạn trong cùng giao dịch. Khoản thu lần hai cho đơn đã thanh toán chỉ tạo thêm yêu cầu hoàn tiền. Các kết quả VNPay có dấu hiệu sai lệch hoặc nghi ngờ được ghi `REVIEW_REQUIRED` để đối soát. Thao tác hoàn tiền trên VNPay do quản trị viên xử lý theo quyền merchant Sandbox. [Mã trạng thái VNPay](https://sandbox.vnpayment.vn/apis/docs/bang-ma-loi/)
+Khoản thanh toán được ghi nhận sau hạn hoặc sau khi đơn đã hủy được đưa vào hàng hoàn tiền. Hệ thống giữ nguyên trạng thái và tồn kho của đơn đã hết hạn hoặc đã hủy. Nếu IPN đến sau hạn khi booking vẫn ở trạng thái `PENDING_PAYMENT`, IPN giải phóng lượt giữ trong cùng giao dịch. Khoản thu lần hai cho đơn đã thanh toán chỉ tạo thêm yêu cầu hoàn tiền. Các kết quả VNPay có dấu hiệu sai lệch hoặc nghi ngờ được ghi `REVIEW_REQUIRED` để đối soát. Thao tác hoàn tiền trên VNPay do quản trị viên xử lý theo quyền merchant Sandbox. [Mã trạng thái VNPay](https://sandbox.vnpayment.vn/apis/docs/bang-ma-loi/)
 
 ### Kiểm thử thanh toán
 
@@ -262,7 +265,7 @@ Ngày 2026-12-12, 8/8 ca thanh toán và 33/33 kiểm thử hồi quy pass trên
 
 ## Vé QR và check-in Phase 07
 
-Job chạy mỗi 10 giây để phát hành vé cho booking có khoản thanh toán đã áp dụng. Mỗi suất vé ứng với một cặp `booking_item_id`, `sequence`. Job ghi yêu cầu gửi email khi phát hành đủ vé. Đơn có tối đa 20 vé nhận ảnh QR đính kèm. Đơn lớn hơn nhận email xác nhận và lấy ảnh qua API vé. Nếu SMTP lỗi, job thử lại sau 60 giây. Người dùng có thể nhận email trùng nếu tiến trình dừng sau khi SMTP nhận thư và trước khi database ghi nhận hoàn tất. Các lần gửi lại dùng cùng vé.
+Worker phát hành vé cho booking có khoản thanh toán đã áp dụng. Mỗi suất vé ứng với một cặp `booking_item_id`, `sequence`. Worker ghi yêu cầu gửi email khi phát hành đủ vé. Đơn có tối đa 20 vé nhận ảnh QR đính kèm. Đơn lớn hơn nhận email xác nhận và lấy ảnh qua API vé. Người dùng có thể nhận email trùng nếu tiến trình dừng sau khi SMTP nhận thư và trước khi database ghi nhận hoàn tất. Các lần gửi lại dùng cùng vé.
 
 Ảnh QR mã hóa token được tạo từ ID vé và `TICKET_QR_SECRET` bằng HMAC SHA-256. Database lưu hash để tra cứu khi quét. Giữ token và ảnh QR riêng tư. [Thư viện QRCode](https://github.com/soldair/node-qrcode) · [Nodemailer attachments](https://nodemailer.com/message/attachments)
 
@@ -375,6 +378,58 @@ Trang đầu có **538/540 lượt cache hit (99,63%)** sau warm-up. Lần đọ
 `EXPLAIN (ANALYZE, BUFFERS)` cho truy vấn chọn ID và thời gian của sự kiện công khai cho thấy trang đầu giảm từ 21,012 xuống 0,055 ms nhờ index. Truy vấn offset sâu giảm từ 35,866 xuống 22,813 ms nhưng vẫn duyệt 40.000 kết quả công khai. Truy vấn cursor tại cùng vị trí mất 0,132 ms và lấy 21 dòng để xác định còn trang kế tiếp. Đo riêng các trang ngoài cache ghi nhận 5 truy vấn PostgreSQL cho cả 1 và 25 sự kiện, gồm cả truy vấn đếm tổng và tải quan hệ. [PostgreSQL EXPLAIN](https://www.postgresql.org/docs/16/using-explain.html)
 
 Build, kiểm tra schema migration và 55 ca kiểm thử đều qua. Khi đổi endpoint Redis sang cổng không lắng nghe, 6 ca hồi quy đặt vé tiếp tục qua. k6 gửi 1.000 yêu cầu cho 100 suất và nhận 100 booking, 900 phản hồi `SOLD_OUT` cùng 0 lỗi hạ tầng. PostgreSQL ghi đúng 100 suất đang giữ.
+
+## Hàng đợi và worker Phase 10
+
+| Hàng đợi | Tác vụ |
+| --- | --- |
+| `booking-expiry` | Giải phóng vé của booking còn chờ thanh toán khi tới `expiresAt`. |
+| `ticket-issuance` | Phát hành tối đa 200 vé trong mỗi giao dịch và tiếp tục từ số thứ tự vé đã lưu. |
+| `ticket-email` | Gửi email khi đã phát hành đủ vé. PostgreSQL giữ lease gửi thư trong tối đa 60 giây để xử lý worker bị dừng. |
+
+Booking, xác nhận thanh toán và lần phát hành cuối cùng ghi outbox trong cùng giao dịch với thay đổi nghiệp vụ tương ứng. Migration bổ sung yêu cầu hết hạn cho các booking cũ còn chờ thanh toán. Worker quét tối đa 100 bản ghi outbox mỗi giây, dùng UUID của bản ghi làm job ID và kiểm tra lại tác vụ chưa hoàn tất sau 30 giây. Nếu Redis mất một job, lần đối soát tiếp theo có thể đưa job đó trở lại. BullMQ giao lại job đang xử lý khi worker mất khóa. [BullMQ job IDs](https://docs.bullmq.io/guide/jobs/job-ids) · [BullMQ stalled jobs](https://docs.bullmq.io/guide/workers/stalled-jobs)
+
+Job thử tối đa 5 lần khi xử lý lỗi, với backoff lần lượt 1, 2, 4 và 8 giây. BullMQ giữ job ở trạng thái `failed` để tra nguyên nhân và lấy job ID trong Bull Board. Cả ba queue chỉ lưu ID outbox và metadata của job. Email xác thực tài khoản và đặt lại mật khẩu dùng luồng SMTP của module auth. [BullMQ retries](https://docs.bullmq.io/guide/retrying-failing-jobs)
+
+### Vận hành local
+
+Chạy build và migration từ thư mục gốc, rồi dùng terminal riêng cho worker và Bull Board.
+
+```powershell
+npm --prefix backend run build
+npm --prefix backend run db:migrate
+npm --prefix backend run start:worker
+```
+
+```powershell
+npm --prefix backend run start:board
+```
+
+Bull Board chạy ở chế độ chỉ đọc trên loopback. Cổng mặc định là `3001`, có thể đặt `QUEUE_BOARD_PORT`. Worker và Bull Board dùng `QUEUE_REDIS_URL` nếu có, hoặc dùng `REDIS_URL`. Cấu hình cùng `DATABASE_URL` cho worker và dashboard để chúng dùng cùng namespace. [Bull Board local](http://127.0.0.1:3001/queues/) · [BullMQ Redis configuration](https://docs.bullmq.io/guide/connections)
+
+Sau khi sửa nguyên nhân lỗi, dùng tên hàng đợi và job ID lấy từ Bull Board để chạy lại.
+
+```powershell
+$jobId = 'dien-uuid-job-tu-bull-board'
+npm --prefix backend run queue:retry -- ticket-email $jobId
+```
+
+### Kiểm thử phục hồi
+
+Chạy với PostgreSQL, Redis và Mailpit local cùng một database test mới. Test tự mở API và các worker con, sau đó dọn queue thuộc database đó.
+
+```powershell
+docker compose exec -T postgres createdb -U eventra eventra_queue_test
+$env:EVENTRA_TEST_DATABASE_URL = 'postgresql://eventra:eventra_local_only@127.0.0.1:5433/eventra_queue_test'
+$env:DATABASE_URL = $env:EVENTRA_TEST_DATABASE_URL
+npm --prefix backend run db:migrate
+npm --prefix backend run db:seed
+npm --prefix backend run test:queue
+```
+
+Ngày 2026-12-16, build, kiểm tra schema và 56 ca kiểm thử đều qua với BullMQ 6. Đóng cưỡng bức worker sau lô 200 vé rồi mở lại cho kết quả 201 vé, giữ nguyên 200 mã vé đã cấp và gửi một email. Bài thử xóa sớm một job hết hạn khỏi Redis xác nhận nó được dựng lại từ outbox và tồn kho được trả đúng một lần. Khi SMTP ngắt, Bull Board hiển thị job lỗi sau 5 lần thử. Sau khi khôi phục SMTP, lệnh retry gửi đúng một email trong bài thử.
+
+Bài tải giữ vé gửi đủ 1.000 yêu cầu khi endpoint Redis dành cho queue không kết nối được. PostgreSQL ghi đúng 100 booking cho 100 suất. API trả 900 lượt hết vé và 0 lỗi hạ tầng. `npm audit --omit=dev` ghi nhận 0 lỗ hổng runtime.
 
 ## Thiết kế dữ liệu
 
