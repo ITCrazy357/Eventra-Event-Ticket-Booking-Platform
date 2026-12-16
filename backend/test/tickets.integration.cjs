@@ -374,7 +374,7 @@ async function killProcess(child) {
   await stopped;
 }
 
-test('worker crash preserves committed ticket batches and reconciliation restores a missing expiry job', { timeout: 110_000 }, async (t) => {
+test('worker crash preserves committed ticket batches and reconciliation restores a missing expiry job', { timeout: 160_000 }, async (t) => {
   const { queues, env } = await testQueues(t);
   const paid = await fixture({ quantity: 201 });
   const hold = await fixture();
@@ -419,15 +419,23 @@ test('worker crash preserves committed ticket batches and reconciliation restore
     assert.equal(await outbox(paid.bookingId, 'TICKETS_EMAIL'), undefined);
     await lock.query('SELECT pg_advisory_unlock(7205610)');
 
+    const issuanceDeadline = Date.now() + 120_000;
     worker = startWorker(env);
-    await until('reissued job and email after worker restart', async () =>
-      (await outbox(paid.bookingId, 'TICKETS_EMAIL'))?.processed_at, 85_000);
+    await until('missing expiry job processed from outbox', async () =>
+      (await outbox(hold.bookingId, 'BOOKING_EXPIRY'))?.processed_at, 45_000);
+    // BullMQ can wait for the previous stalled-check lock, then mark and recover the job on separate scans.
+    try {
+      await until('reissued job and email after worker restart', async () =>
+        (await outbox(paid.bookingId, 'TICKETS_EMAIL'))?.processed_at, issuanceDeadline - Date.now());
+    } catch (error) {
+      const job = await queues.BOOKING_CONFIRMED.getJob(issuanceId);
+      t.diagnostic(`Issuance job state ${await job?.getState() ?? 'missing'} with ${job?.attemptsMade ?? 0} failed attempts`);
+      throw error;
+    }
     const tickets = await ticketRows(paid.bookingId);
     assert.equal(tickets.length, 201);
     assert.deepEqual(tickets.slice(0, 200), firstBatch);
     assert.equal((await mailFor(paid.bookingId)).length, 1);
-    await until('missing expiry job processed from outbox', async () =>
-      (await outbox(hold.bookingId, 'BOOKING_EXPIRY'))?.processed_at);
     const { rows: [state] } = await pool.query(`
       SELECT b.status, i.reserved, i.sold
       FROM bookings b CROSS JOIN ticket_inventory i WHERE b.id = $1 AND i.ticket_type_id = $2
