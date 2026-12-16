@@ -1,9 +1,26 @@
 import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import type { NextFunction, Request, Response } from 'express';
+import helmet from 'helmet';
 import { HttpExceptionFilter } from './common/http/http-exception.filter';
 import { ResponseInterceptor } from './common/http/response.interceptor';
+import type { Environment } from './config/environment';
+import { RealtimeService } from './modules/realtime/realtime.service';
 
 export function configureApp(app: INestApplication): void {
+  const config = app.get<ConfigService<Environment, true>>(ConfigService);
+  const origins = new Set(config.getOrThrow('CORS_ORIGINS', { infer: true }).split(',').map((origin) => origin.trim()));
+  app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    if (!request.headers.origin || origins.has(request.headers.origin)) return next();
+    response.status(403).json({ error: { statusCode: 403, message: 'Origin not allowed' } });
+  });
+  app.enableCors({
+    origin: [...origins],
+    exposedHeaders: ['X-Catalog-Cache', 'Retry-After', 'Retry-After-ip', 'Retry-After-user'],
+  });
+  app.get(RealtimeService).attach(app.getHttpServer(), origins);
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalPipes(new ValidationPipe({

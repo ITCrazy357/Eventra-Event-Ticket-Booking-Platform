@@ -3,6 +3,7 @@ import Joi from "joi";
 export interface Environment {
   HOST: string;
   PORT: number;
+  CORS_ORIGINS: string;
   DATABASE_URL: string;
   REDIS_URL: string;
   QUEUE_REDIS_URL?: string;
@@ -27,6 +28,7 @@ export interface Environment {
 const environmentSchema = Joi.object<Environment>({
   HOST: Joi.string().hostname().default("127.0.0.1"),
   PORT: Joi.number().integer().port().min(1).default(3000),
+  CORS_ORIGINS: Joi.string().default("http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"),
   DATABASE_URL: Joi.string()
     .uri({ scheme: ["postgresql", "postgres"] })
     .required(),
@@ -76,6 +78,13 @@ export function validateEnvironment(raw: Record<string, unknown>): Environment {
   const database = new URL(value.DATABASE_URL);
   if (!database.hostname || database.pathname.length <= 1) {
     throw new Error("DATABASE_URL must include a host and database name");
+  }
+
+  for (const origin of value.CORS_ORIGINS.split(",").map((entry) => entry.trim())) {
+    const url = URL.canParse(origin) ? new URL(origin) : undefined;
+    if (!url || !["http:", "https:"].includes(url.protocol) || url.origin !== origin) {
+      throw new Error("CORS_ORIGINS must contain exact HTTP or HTTPS origins");
+    }
   }
 
   for (const key of ["REDIS_URL", "QUEUE_REDIS_URL"] as const) {

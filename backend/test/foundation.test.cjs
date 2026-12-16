@@ -66,12 +66,15 @@ test('environment validation supplies defaults and rejects invalid settings', ()
   const required = { DATABASE_URL, REDIS_URL, AUTH_JWT_SECRET, TICKET_QR_SECRET };
   assert.deepEqual(validateEnvironment(required), {
     HOST: '127.0.0.1', PORT: 3000, ...required,
+    CORS_ORIGINS: 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000',
     SMTP_HOST: '127.0.0.1', SMTP_PORT: 1026, SMTP_SECURE: false, SMTP_FROM: 'no-reply@eventra.test',
   });
   assert.throws(() => validateEnvironment({ PORT: '65536' }), /PORT, DATABASE_URL, REDIS_URL, AUTH_JWT_SECRET/);
   assert.throws(() => validateEnvironment({ ...required, DATABASE_URL: 'postgresql://localhost' }), /database name/);
   assert.throws(() => validateEnvironment({ ...required, REDIS_URL: 'redis://localhost/not-a-number' }), /numeric database index/);
   assert.throws(() => validateEnvironment({ ...required, TICKET_QR_SECRET: 'invalid' }), /TICKET_QR_SECRET/);
+  assert.throws(() => validateEnvironment({ ...required, CORS_ORIGINS: '*' }), /exact HTTP or HTTPS origins/);
+  assert.throws(() => validateEnvironment({ ...required, CORS_ORIGINS: 'https://eventra.test/path' }), /exact HTTP or HTTPS origins/);
 });
 
 test('the actual entry point exits with invalid configuration', () => {

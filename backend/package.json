@@ -21,6 +21,7 @@
     "test:payments": "npm run build && node --test test/payments.integration.cjs",
     "test:tickets": "npm run build && node --test test/tickets.integration.cjs",
     "test:queue": "npm run build && node --test --test-name-pattern=worker test/tickets.integration.cjs",
+    "test:realtime": "npm run build && node --test test/realtime.integration.cjs",
     "test:concurrency": "npm run build && node --test test/concurrency.integration.cjs",
     "test:load:bookings": "npm run build && node test/load/bookings.cjs",
     "test:load:catalog": "npm run build && node test/load/catalog.cjs",
@@ -43,11 +44,13 @@
     "@node-rs/argon2": "^2.2.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@socket.io/redis-adapter": "^8.3.0",
     "bullmq": "^6.7.15",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.0",
     "dotenv": "17.4.2",
     "express": "^5.3.0",
+    "helmet": "^9.0.0",
     "ioredis": "^5.0.0",
     "joi": "^18.0.0",
     "nodemailer": "^10.6.6",
@@ -56,7 +59,8 @@
     "pg": "^8.0.0",
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.0"
+    "rxjs": "^7.8.0",
+    "socket.io": "^4.8.4"
   },
   "overrides": {
     "@prisma/config": {
@@ -74,6 +78,7 @@
     "@types/pg": "^8.0.0",
     "@types/qrcode": "^1.5.6",
     "prisma": "7.10.1",
+    "socket.io-client": "^4.8.4",
     "typescript": "~5.9.0"
   }
 }

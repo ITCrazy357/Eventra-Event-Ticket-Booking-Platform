@@ -4,6 +4,7 @@ const { randomBytes, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const { join } = require('node:path');
 const { NestFactory } = require('@nestjs/core');
+const { JwtService } = require('@nestjs/jwt');
 const { Pool } = require('pg');
 
 const database = process.env.EVENTRA_TEST_DATABASE_URL;
@@ -21,25 +22,32 @@ Object.assign(process.env, {
 
 const { AppModule } = require('../../dist/app.module');
 const { configureApp } = require('../../dist/configure-app');
-const { hashPassword } = require('../../dist/modules/auth/auth-credentials');
 const CAPACITY = 100;
+const BUYERS = 60;
 
 async function createFixture(pool) {
   const runId = randomUUID();
-  const customerId = randomUUID();
   const ownerId = randomUUID();
-  const email = `${runId}@eventra.test`;
-  const password = randomBytes(24).toString('hex');
-  const passwordHash = await hashPassword(password);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query(
-      'INSERT INTO users (id, email, password_hash, email_verified_at) VALUES ($1, $3, $5, now()), ($2, $4, $5, now())',
-      [customerId, ownerId, email, `owner-${email}`, passwordHash],
+      "INSERT INTO users (id, email, password_hash, email_verified_at) VALUES ($1, $2, 'load-test-only', now())",
+      [ownerId, `owner-${runId}@eventra.test`],
     );
-    await client.query("INSERT INTO user_roles (user_id, role_name) VALUES ($1, 'CUSTOMER'), ($2, 'ORGANIZER')",
-      [customerId, ownerId]);
+    await client.query("INSERT INTO user_roles (user_id, role_name) VALUES ($1, 'ORGANIZER')", [ownerId]);
+    const { rows: buyers } = await client.query(`
+      WITH buyers AS (
+        INSERT INTO users (email, password_hash, email_verified_at)
+        SELECT $1 || '-' || n || '@eventra.test', 'load-test-only', now() FROM generate_series(1, $2) n
+        RETURNING id
+      ), roles AS (
+        INSERT INTO user_roles (user_id, role_name) SELECT id, 'CUSTOMER' FROM buyers
+      )
+      INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+      SELECT id, gen_random_uuid()::text, now() + interval '1 hour' FROM buyers
+      RETURNING user_id, family_id
+    `, [runId, BUYERS]);
     const { rows: [event] } = await client.query(`
       WITH organizer AS (
         INSERT INTO organizers (owner_id, name, slug) VALUES ($1, 'Load test', $2) RETURNING id
@@ -59,7 +67,7 @@ async function createFixture(pool) {
       [event.id]);
     await client.query('INSERT INTO ticket_inventory (ticket_type_id, capacity) VALUES ($1, $2)', [ticket.id, CAPACITY]);
     await client.query('COMMIT');
-    return { email, password, eventId: event.id, ticketTypeId: ticket.id, runId };
+    return { buyers, eventId: event.id, ticketTypeId: ticket.id, runId };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -92,18 +100,13 @@ async function main() {
     configureApp(app);
     await app.listen(0, '127.0.0.1');
     const baseUrl = `${await app.getUrl()}/api/v1`;
-    const login = await fetch(`${baseUrl}/auth/login`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: fixture.email, password: fixture.password }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    assert.equal(login.status, 200, 'Could not log in the test customer');
-    const { data } = await login.json();
-    assert.ok(data.accessToken, 'Login did not return an access token');
+    const jwt = app.get(JwtService);
+    const tokens = await Promise.all(fixture.buyers.map(({ user_id, family_id }) =>
+      jwt.signAsync({ sub: user_id, sid: family_id })));
 
     const k6 = spawn('k6', ['run', '--quiet', join(__dirname, 'bookings.k6.js')], {
       stdio: 'inherit',
-      env: { ...process.env, BOOKING_LOAD_URL: baseUrl, BOOKING_LOAD_TOKEN: data.accessToken,
+      env: { ...process.env, BOOKING_LOAD_URL: baseUrl, BOOKING_LOAD_TOKENS: JSON.stringify(tokens),
         BOOKING_LOAD_EVENT: fixture.eventId, BOOKING_LOAD_TICKET: fixture.ticketTypeId, BOOKING_LOAD_RUN: fixture.runId },
     });
     const [code] = await once(k6, 'close');

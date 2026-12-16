@@ -310,6 +310,7 @@ model Booking {
   @@unique([id, eventId])
   @@unique([userId, requestKey])
   @@index([userId, createdAt])
+  @@index([userId, eventId, status, expiresAt])
   @@index([eventId])
   @@index([status, expiresAt])
   @@map("bookings")

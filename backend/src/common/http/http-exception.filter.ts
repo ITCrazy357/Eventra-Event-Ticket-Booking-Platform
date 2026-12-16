@@ -22,7 +22,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const publicError = statusCode < 500 || statusCode === HttpStatus.SERVICE_UNAVAILABLE;
 
     if (!publicError) {
-      this.logger.error(`${request.method} ${request.path} returned ${statusCode}`);
+      this.logger.error(`${request.method} request returned ${statusCode}`);
     }
 
     response.status(statusCode).json({

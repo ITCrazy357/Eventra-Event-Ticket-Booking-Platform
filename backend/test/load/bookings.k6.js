@@ -23,22 +23,24 @@ export const options = {
 
 http.setResponseCallback(http.expectedStatuses(201, 409));
 
-const { BOOKING_LOAD_URL, BOOKING_LOAD_TOKEN, BOOKING_LOAD_EVENT, BOOKING_LOAD_TICKET, BOOKING_LOAD_RUN } = __ENV;
-if (!/^http:\/\/127\.0\.0\.1:\d+\/api\/v1$/.test(BOOKING_LOAD_URL) || !BOOKING_LOAD_TOKEN
+const { BOOKING_LOAD_URL, BOOKING_LOAD_TOKENS, BOOKING_LOAD_EVENT, BOOKING_LOAD_TICKET, BOOKING_LOAD_RUN } = __ENV;
+if (!/^http:\/\/127\.0\.0\.1:\d+\/api\/v1$/.test(BOOKING_LOAD_URL) || !BOOKING_LOAD_TOKENS
   || !BOOKING_LOAD_EVENT || !BOOKING_LOAD_TICKET || !BOOKING_LOAD_RUN) {
   throw new Error('Launch the local API and fixtures with npm run test:load:bookings');
 }
+const tokens = JSON.parse(BOOKING_LOAD_TOKENS);
 const body = JSON.stringify({
   eventId: BOOKING_LOAD_EVENT, items: [{ ticketTypeId: BOOKING_LOAD_TICKET, quantity: 1 }],
 });
 let loggedUnexpected = false;
 
 export default function () {
+  const iteration = exec.scenario.iterationInTest;
   const response = http.post(`${BOOKING_LOAD_URL}/bookings`, body, {
     headers: {
-      Authorization: `Bearer ${BOOKING_LOAD_TOKEN}`,
+      Authorization: `Bearer ${tokens[iteration % tokens.length]}`,
       'Content-Type': 'application/json',
-      'Idempotency-Key': `${BOOKING_LOAD_RUN}:${exec.scenario.iterationInTest}`,
+      'Idempotency-Key': `${BOOKING_LOAD_RUN}:${iteration}`,
     },
     timeout: '10s',
     redirects: 0,

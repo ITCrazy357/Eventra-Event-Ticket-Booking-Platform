@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { pageResult } from '../../common/http/page.query';
 import { PrismaService } from '../../database/prisma.service';
 import { reserveTickets } from '../../database/ticket-reservations';
-import { EventStatus, OutboxEventType, Prisma } from '../../generated/prisma/client';
+import { BookingStatus, EventStatus, OutboxEventType, Prisma } from '../../generated/prisma/client';
 import { EventAccessService } from '../events/event-access.service';
 import { BOOKING_HOLD_MS, bookingClock } from './booking-clock';
 import { bookingDetails, bookingSummary } from './booking-response';
@@ -10,6 +10,7 @@ import type { BookingQuery, CreateBookingDto } from './bookings.dto';
 
 const MAX_BOOKING_TOTAL = 9_223_372_036_854_775_807n;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
+const ACTIVE_HOLD_LIMIT = 3;
 const BOOKING_ITEMS = { items: { orderBy: { ticketTypeId: 'asc' } } } satisfies Prisma.BookingInclude;
 
 @Injectable()
@@ -40,6 +41,16 @@ export class BookingsService {
 
       const event = await this.events.lockForBooking(tx, eventId);
       if (event.status !== EventStatus.ON_SALE) throw new ConflictException('Event is not on sale');
+
+      // Serialize new holds for the same account and event before counting.
+      const holdScope = `eventra:active-holds:${userId}:${eventId}`;
+      await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended(${holdScope}, 0))`;
+      const activeHolds = await tx.booking.count({
+        where: { userId, eventId, status: BookingStatus.PENDING_PAYMENT, expiresAt: { gt: await bookingClock(tx) } },
+      });
+      if (activeHolds >= ACTIVE_HOLD_LIMIT) {
+        throw new ConflictException({ code: 'HOLD_LIMIT', message: 'Too many active holds for this event' });
+      }
       const types = await tx.ticketType.findMany({
         where: { eventId, id: { in: [...quantities.keys()] } }, orderBy: { id: 'asc' },
       });

@@ -36,6 +36,6 @@ import { SessionsService } from './sessions/sessions.service';
   ],
   controllers: [AccountsController, SessionsController],
   providers: [AccountsService, AuthMailService, SessionsService, AccessTokenGuard, AccessTokenStrategy, RolesGuard],
-  exports: [AccessTokenGuard, RolesGuard],
+  exports: [AccessTokenGuard, RolesGuard, AccessTokenStrategy, JwtModule],
 })
 export class AuthModule {}

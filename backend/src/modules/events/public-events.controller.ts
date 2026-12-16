@@ -18,6 +18,7 @@ export class PublicEventsController {
   }
 
   @Get(':slug/banner')
+  @Header('Cross-Origin-Resource-Policy', 'cross-origin')
   @Header('X-Content-Type-Options', 'nosniff')
   @Header('Cache-Control', 'no-store')
   async banner(@Param('slug') slug: string) {

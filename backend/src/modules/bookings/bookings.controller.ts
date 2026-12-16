@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Header, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { AccessTokenGuard, CurrentUser, type AuthenticatedUser } from '../auth/access/access-token';
 import { BookingReleaseService } from './booking-release.service';
@@ -14,6 +15,7 @@ export class BookingsController {
   constructor(private readonly bookings: BookingsService, private readonly release: BookingReleaseService) {}
 
   @Post()
+  @UseGuards(ThrottlerGuard)
   @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'Reuse the same key when retrying the same order' })
   @ApiOkResponse({ description: 'The booking already exists for this key' })
   @Header('Cache-Control', 'no-store')
