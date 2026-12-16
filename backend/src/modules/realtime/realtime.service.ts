@@ -60,9 +60,12 @@ export class RealtimeService implements OnModuleDestroy {
         maxRetriesPerRequest: 0,
       },
     ));
-    this.sub = pub.duplicate({ commandTimeout: undefined });
+    const sub = (this.sub = pub.duplicate({
+      commandTimeout: undefined,
+      maxRetriesPerRequest: null,
+    }));
     pub.on("error", () => undefined);
-    this.sub.on("error", () => undefined);
+    sub.on("error", () => undefined);
     const publisher = {
       on: pub.on.bind(pub),
       off: pub.off.bind(pub),
@@ -70,10 +73,20 @@ export class RealtimeService implements OnModuleDestroy {
       publish: (channel: string, data: string | Buffer) =>
         pub.publish(channel, data).catch(() => 0),
     };
+    // Keep initial subscriptions queued during an outage and handle pending commands on shutdown.
+    const subscriber = {
+      on: sub.on.bind(sub),
+      off: sub.off.bind(sub),
+      psubscribe: (pattern: string) => sub.psubscribe(pattern).catch(() => 0),
+      subscribe: (channels: string[]) => sub.subscribe(...channels).catch(() => 0),
+      punsubscribe: (pattern: string) => sub.punsubscribe(pattern).catch(() => 0),
+      unsubscribe: (channels: string[]) =>
+        sub.unsubscribe(...channels).catch(() => 0),
+    };
     const io = (this.io = new Server(server, {
       transports: ["websocket"],
       maxHttpBufferSize: 4_096,
-      adapter: createAdapter(publisher, this.sub, {
+      adapter: createAdapter(publisher, subscriber, {
         key: `eventra:realtime:${namespace}`,
       }),
       allowRequest: (request, done) => {

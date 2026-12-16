@@ -8,8 +8,8 @@ const { IsString } = require('class-validator');
 const testEnvironment = {
   HOST: '127.0.0.1',
   PORT: '3000',
-  DATABASE_URL: 'postgresql://test:test@127.0.0.1:5433/eventra',
-  REDIS_URL: 'redis://127.0.0.1:6380',
+  DATABASE_URL: 'postgresql://test:test@127.0.0.1:1/eventra',
+  REDIS_URL: 'redis://127.0.0.1:1',
   AUTH_JWT_SECRET: 'test-only-eventra-foundation-secret',
   TICKET_QR_SECRET: 'a'.repeat(64),
 };

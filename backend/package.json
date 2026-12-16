@@ -13,7 +13,9 @@
     "start:worker": "node dist/queue/worker.js",
     "start:board": "node dist/queue/board.js",
     "queue:retry": "node dist/queue/retry.js",
-    "test": "npm run build && node --test test/*.test.cjs",
+    "test": "npm run build && npm run test:unit && node --test test/*.test.cjs",
+    "test:unit": "jest --runInBand",
+    "test:ci": "npm test && node test/run-integration.cjs",
     "test:db": "npm run build && node --test test/database.integration.cjs",
     "test:auth": "npm run build && node --test test/auth.integration.cjs",
     "test:events": "npm run build && node --test test/events.integration.cjs",
@@ -77,8 +79,11 @@
     "@types/passport-jwt": "^4.0.2",
     "@types/pg": "^8.0.0",
     "@types/qrcode": "^1.5.6",
+    "jest": "^30.5.2",
     "prisma": "7.10.1",
     "socket.io-client": "^4.8.4",
+    "supertest": "^7.3.2",
+    "testcontainers": "^12.2.3",
     "typescript": "~5.9.0"
   }
 }
