@@ -1,6 +1,9 @@
-import { Prisma, type Booking } from '../../generated/prisma/client';
+import { Prisma, type Booking } from "../../generated/prisma/client";
 
-export type LockedBooking = Pick<Booking, 'id' | 'userId' | 'status' | 'expiresAt' | 'totalAmount'>;
+export type LockedBooking = Pick<
+  Booking,
+  "id" | "userId" | "status" | "expiresAt" | "totalAmount"
+>;
 
 // Acquire the event lock before calling, then update inventory in ticket type order.
 export async function lockBooking(
@@ -9,7 +12,9 @@ export async function lockBooking(
   eventId: string,
   options: { userId?: string } = {},
 ): Promise<LockedBooking | undefined> {
-  const owner = options.userId ? Prisma.sql`AND user_id = ${options.userId}::uuid` : Prisma.empty;
+  const owner = options.userId
+    ? Prisma.sql`AND user_id = ${options.userId}::uuid`
+    : Prisma.empty;
   const [booking] = await tx.$queryRaw<LockedBooking[]>`
     SELECT id, user_id AS "userId", status::text AS status,
            expires_at AS "expiresAt", total_amount AS "totalAmount"

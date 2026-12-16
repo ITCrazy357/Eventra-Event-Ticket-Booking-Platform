@@ -1,8 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { pageResult, type PageQuery } from '../../common/http/page.query';
-import { catalogWrite } from '../../database/catalog-write';
-import { PrismaService } from '../../database/prisma.service';
-import type { CreateCategoryDto, UpdateCategoryDto } from './categories.dto';
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { pageResult, type PageQuery } from "../../common/http/page.query";
+import { catalogWrite } from "../../database/catalog-write";
+import { PrismaService } from "../../database/prisma.service";
+import type { CreateCategoryDto, UpdateCategoryDto } from "./categories.dto";
 
 @Injectable()
 export class CategoriesService {
@@ -10,7 +10,11 @@ export class CategoriesService {
 
   async list(page: PageQuery) {
     const [items, total] = await this.prisma.$transaction([
-      this.prisma.category.findMany({ orderBy: { slug: 'asc' }, skip: page.skip, take: page.limit }),
+      this.prisma.category.findMany({
+        orderBy: { slug: "asc" },
+        skip: page.skip,
+        take: page.limit,
+      }),
       this.prisma.category.count(),
     ]);
     return pageResult(items, total, page);
@@ -18,7 +22,7 @@ export class CategoriesService {
 
   async find(id: string) {
     const category = await this.prisma.category.findUnique({ where: { id } });
-    if (!category) throw new NotFoundException('Category not found');
+    if (!category) throw new NotFoundException("Category not found");
     return category;
   }
 
@@ -27,7 +31,9 @@ export class CategoriesService {
   }
 
   update(id: string, data: UpdateCategoryDto) {
-    return catalogWrite(() => this.prisma.category.update({ where: { id }, data }));
+    return catalogWrite(() =>
+      this.prisma.category.update({ where: { id }, data }),
+    );
   }
 
   async remove(id: string): Promise<void> {

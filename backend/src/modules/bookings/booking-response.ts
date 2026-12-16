@@ -1,12 +1,31 @@
-import type { Booking, BookingItem } from '../../generated/prisma/client';
+import type { Booking, BookingItem } from "../../generated/prisma/client";
 
-type BookingSummary = Pick<Booking, 'id' | 'eventId' | 'status' | 'totalAmount' | 'createdAt' | 'expiresAt'>;
+type BookingSummary = Pick<
+  Booking,
+  "id" | "eventId" | "status" | "totalAmount" | "createdAt" | "expiresAt"
+>;
 
-export function bookingSummary({ id, eventId, status, totalAmount, createdAt, expiresAt }: BookingSummary) {
-  return { id, eventId, status, totalAmount: totalAmount.toString(), createdAt, expiresAt };
+export function bookingSummary({
+  id,
+  eventId,
+  status,
+  totalAmount,
+  createdAt,
+  expiresAt,
+}: BookingSummary) {
+  return {
+    id,
+    eventId,
+    status,
+    totalAmount: totalAmount.toString(),
+    createdAt,
+    expiresAt,
+  };
 }
 
-export function bookingDetails(booking: BookingSummary & { items: BookingItem[] }) {
+export function bookingDetails(
+  booking: BookingSummary & { items: BookingItem[] },
+) {
   return {
     ...bookingSummary(booking),
     items: booking.items.map(({ id, ticketTypeId, quantity, unitPrice }) => ({

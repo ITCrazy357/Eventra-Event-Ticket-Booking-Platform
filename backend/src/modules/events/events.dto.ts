@@ -1,10 +1,24 @@
-import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { IsEnum, IsIn, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
-import { PageQuery } from '../../common/http/page.query';
-import { EventStatus } from '../../generated/prisma/client';
+import { ApiProperty, ApiPropertyOptional, PartialType } from "@nestjs/swagger";
+import {
+  IsEnum,
+  IsIn,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  MaxLength,
+} from "class-validator";
+import { PageQuery } from "../../common/http/page.query";
+import { EventStatus } from "../../generated/prisma/client";
 
 const TIMEZONE_SUFFIX = /(?:Z|[+-]\d{2}:\d{2})$/;
-export const PUBLIC_EVENT_STATUSES = [EventStatus.PUBLISHED, EventStatus.ON_SALE, EventStatus.COMPLETED];
+export const PUBLIC_EVENT_STATUSES = [
+  EventStatus.PUBLISHED,
+  EventStatus.ON_SALE,
+  EventStatus.COMPLETED,
+];
 
 export class CreateEventDto {
   @ApiProperty()
@@ -13,7 +27,7 @@ export class CreateEventDto {
   @Matches(/\S/)
   title!: string;
 
-  @ApiProperty({ example: 'eventra-live' })
+  @ApiProperty({ example: "eventra-live" })
   @IsString()
   @Length(1, 160)
   @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
@@ -25,31 +39,33 @@ export class CreateEventDto {
   @MaxLength(4_000)
   description?: string | null;
 
-  @ApiProperty({ format: 'uuid' })
+  @ApiProperty({ format: "uuid" })
   @IsUUID()
   categoryId!: string;
 
-  @ApiProperty({ format: 'uuid' })
+  @ApiProperty({ format: "uuid" })
   @IsUUID()
   venueId!: string;
 
-  @ApiProperty({ format: 'date-time' })
+  @ApiProperty({ format: "date-time" })
   @IsISO8601({ strict: true, strictSeparator: true })
   @Matches(TIMEZONE_SUFFIX)
   startsAt!: string;
 
-  @ApiProperty({ format: 'date-time' })
+  @ApiProperty({ format: "date-time" })
   @IsISO8601({ strict: true, strictSeparator: true })
   @Matches(TIMEZONE_SUFFIX)
   endsAt!: string;
 }
 
-export class UpdateEventDto extends PartialType(CreateEventDto, { skipNullProperties: false }) {}
+export class UpdateEventDto extends PartialType(CreateEventDto, {
+  skipNullProperties: false,
+}) {}
 
 export class EventReviewDto {
-  @ApiProperty({ enum: ['approve', 'reject'] })
-  @IsIn(['approve', 'reject'])
-  decision!: 'approve' | 'reject';
+  @ApiProperty({ enum: ["approve", "reject"] })
+  @IsIn(["approve", "reject"])
+  decision!: "approve" | "reject";
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -67,18 +83,18 @@ class EventQuery extends PageQuery {
   @Matches(/\S/)
   q?: string;
 
-  @ApiPropertyOptional({ format: 'uuid' })
+  @ApiPropertyOptional({ format: "uuid" })
   @IsOptional()
   @IsUUID()
   categoryId?: string;
 
-  @ApiPropertyOptional({ format: 'date-time' })
+  @ApiPropertyOptional({ format: "date-time" })
   @IsOptional()
   @IsISO8601({ strict: true, strictSeparator: true })
   @Matches(TIMEZONE_SUFFIX)
   from?: string;
 
-  @ApiPropertyOptional({ format: 'date-time' })
+  @ApiPropertyOptional({ format: "date-time" })
   @IsOptional()
   @IsISO8601({ strict: true, strictSeparator: true })
   @Matches(TIMEZONE_SUFFIX)
@@ -91,7 +107,10 @@ export class PublicEventQuery extends EventQuery {
   @IsIn(PUBLIC_EVENT_STATUSES)
   status?: EventStatus;
 
-  @ApiPropertyOptional({ description: 'Use start for the first cursor page, then use nextCursor from the response' })
+  @ApiPropertyOptional({
+    description:
+      "Use start for the first cursor page, then use nextCursor from the response",
+  })
   @IsOptional()
   @Matches(/^(?:start|[A-Za-z0-9_-]{1,100})$/)
   cursor?: string;
