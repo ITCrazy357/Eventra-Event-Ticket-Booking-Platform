@@ -364,7 +364,10 @@ async function testQueues(t) {
 }
 
 function startWorker(env) {
-  return spawn(process.execPath, ['dist/queue/worker.js'], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+  return spawn(process.execPath, ['dist/queue/worker.js'], {
+    env: { ...env, METRICS_TOKEN: '' },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
 }
 
 async function killProcess(child) {
