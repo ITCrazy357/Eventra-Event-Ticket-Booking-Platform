@@ -5,7 +5,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
-import type { NextFunction, Request, Response } from "express";
+import type { Express, NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 import type { Logger } from "pino";
 import { HttpExceptionFilter } from "./common/http/http-exception.filter";
@@ -16,6 +16,10 @@ import { ApiMetrics } from "./observability/api-metrics";
 
 export function configureApp(app: INestApplication, logger?: Logger): void {
   const config = app.get<ConfigService<Environment, true>>(ConfigService);
+  if (config.get("TRUST_REVERSE_PROXY", { infer: true })) {
+    const express = app.getHttpAdapter().getInstance() as Express;
+    express.set("trust proxy", 1);
+  }
   const origins = new Set(
     config
       .getOrThrow("CORS_ORIGINS", { infer: true })

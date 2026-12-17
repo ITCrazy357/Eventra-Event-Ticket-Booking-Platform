@@ -1,0 +1,123 @@
+name: eventra-deploy
+
+x-backend: &backend
+  init: true
+  env_file:
+    - path: ${EVENTRA_ENV_FILE:-./deploy/.env.runtime}
+      required: false
+  environment:
+    HOST: 0.0.0.0
+    PORT: "3000"
+    TRUST_REVERSE_PROXY: "true"
+    CORS_ORIGINS: ${EVENTRA_CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+    REDIS_URL: redis://redis:6379
+    DB_PASSWORD_FILE: /run/secrets/db_password
+    AUTH_JWT_SECRET_FILE: /run/secrets/jwt_secret
+    TICKET_QR_SECRET_FILE: /run/secrets/qr_secret
+  secrets: [db_password, jwt_secret, qr_secret]
+  networks: [data]
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: eventra
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password, db_password]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/10-eventra.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "eventra", "-d", "eventra"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    networks: [data]
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+    networks: [data]
+
+  migrate:
+    image: ${EVENTRA_MIGRATION_IMAGE:-eventra-migrate:local}
+    init: true
+    environment:
+      DB_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [data]
+
+  api:
+    <<: *backend
+    image: ${EVENTRA_API_IMAGE:-eventra-api:local}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/ready',{signal:AbortSignal.timeout(2500)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [edge, data]
+
+  worker:
+    <<: *backend
+    image: ${EVENTRA_API_IMAGE:-eventra-api:local}
+    command: ["dist/queue/worker.js"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  gateway:
+    image: nginx:1.28.3-alpine
+    restart: unless-stopped
+    user: "101:101"
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    read_only: true
+    tmpfs: [/tmp]
+    ports:
+      - "127.0.0.1:${EVENTRA_PORT:-8080}:8080"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [edge]
+
+networks:
+  edge:
+  data:
+
+volumes:
+  postgres_data:
+  redis_data:
+
+secrets:
+  postgres_password:
+    file: ${EVENTRA_SECRETS_DIR:-./deploy/.secrets}/postgres-password
+  db_password:
+    file: ${EVENTRA_SECRETS_DIR:-./deploy/.secrets}/db-password
+  jwt_secret:
+    file: ${EVENTRA_SECRETS_DIR:-./deploy/.secrets}/jwt-secret
+  qr_secret:
+    file: ${EVENTRA_SECRETS_DIR:-./deploy/.secrets}/qr-secret

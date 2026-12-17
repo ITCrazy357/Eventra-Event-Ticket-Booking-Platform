@@ -7,6 +7,7 @@ import { isUUID } from "class-validator";
 import Redis from "ioredis";
 import { createHash } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
+import { isIP } from "node:net";
 import { Client, type Notification } from "pg";
 import { Server } from "socket.io";
 import type { Environment } from "../../config/environment";
@@ -45,6 +46,7 @@ export class RealtimeService implements OnModuleDestroy {
   ) {}
 
   attach(server: HttpServer, origins: Set<string>): void {
+    const trustProxy = this.config.get("TRUST_REVERSE_PROXY", { infer: true });
     const database = this.config.getOrThrow("DATABASE_URL", { infer: true });
     const db = new URL(database);
     const identity = `${db.hostname}:${db.port || "5432"}${db.pathname}/${db.searchParams.get("schema") ?? "public"}`;
@@ -93,7 +95,11 @@ export class RealtimeService implements OnModuleDestroy {
         const origin = request.headers.origin;
         if (!this.listening || (origin && !origins.has(origin)))
           return done(null, false);
-        void this.allowed(`ip:${request.socket.remoteAddress}`, 30).then(
+        const forwarded = request.headers["x-forwarded-for"];
+        const clientIp = trustProxy && typeof forwarded === "string" && isIP(forwarded)
+          ? forwarded
+          : request.socket.remoteAddress;
+        void this.allowed(`ip:${clientIp}`, 30).then(
           (allowed) => done(null, allowed),
           () => done(null, false),
         );

@@ -10,3 +10,5 @@ backend/src/generated/prisma/
 /Eventra-Database-Design/
 /Eventra-Development-Roadmap/
 /AGENTS.md
+/deploy/.secrets/
+/deploy/backups/

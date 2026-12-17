@@ -1,0 +1,13 @@
+**
+!package.json
+!package-lock.json
+!prisma7.config.ts
+!tsconfig.json
+!prisma/
+!prisma/**
+!src/
+!src/**
+src/generated/
+!docker/
+!docker/secrets.cjs
+!docker/migrate.cjs

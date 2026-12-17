@@ -4,6 +4,7 @@ export interface Environment {
   HOST: string;
   PORT: number;
   CORS_ORIGINS: string;
+  TRUST_REVERSE_PROXY?: boolean;
   DATABASE_URL: string;
   REDIS_URL: string;
   QUEUE_REDIS_URL?: string;
@@ -33,6 +34,7 @@ const environmentSchema = Joi.object<Environment>({
   HOST: Joi.string().hostname().default("127.0.0.1"),
   PORT: Joi.number().integer().port().min(1).default(3000),
   CORS_ORIGINS: Joi.string().default("http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"),
+  TRUST_REVERSE_PROXY: Joi.boolean(),
   DATABASE_URL: Joi.string()
     .uri({ scheme: ["postgresql", "postgres"] })
     .required(),
