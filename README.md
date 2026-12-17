@@ -607,6 +607,12 @@ Mở [dashboard Eventra backend](http://localhost:3030/d/eventra-overview) và �
 
 Lượt kiểm thử local xác nhận Grafana truy vấn được datasource, Prometheus scrape được cả hai tiến trình và đọc đúng job trì hoãn trong BullMQ. Cảnh báo xuất hiện khi dừng worker và tắt khi chạy lại. Khi Redis mất kết nối, API trả readiness 503 và liveness 200. Kiểm thử backend đối chiếu `X-Request-Id` với log, kiểm tra bearer token và xác nhận counter giữ vé từ request thật.
 
+## Triển khai Phase 15
+
+Docker Compose chạy hai API replica, một worker, PostgreSQL và Redis sau Nginx. Image runtime chạy với người dùng `node`. Image migration áp dụng schema và seed dữ liệu tham chiếu trước khi mở traffic. Secrets được nạp từ file local khi khởi động container.
+
+Xem [hướng dẫn triển khai](deploy/README.md) để build, dùng image theo SHA, chạy smoke hoặc thử khôi phục PostgreSQL vào database riêng. Tài liệu cũng có sơ đồ triển khai, luồng giữ vé và phát hành vé, cùng mục CV dựa trên số đo đã kiểm chứng.
+
 ## Thiết kế dữ liệu
 
 Xem [ERD và quy tắc dữ liệu của MVP](backend/prisma/README.md). Schema Prisma triển khai mô hình vé theo hạng. Dùng `db:migrate` để khởi tạo database ứng dụng.
