@@ -1,7 +1,8 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { DelayedError, Worker, type Job } from "bullmq";
 import Redis from "ioredis";
+import type { Logger } from "pino";
 import type { Environment } from "../config/environment";
 import { PrismaService } from "../database/prisma.service";
 import { BookingStatus, OutboxEventType } from "../generated/prisma/client";
@@ -24,7 +25,7 @@ const BATCH_SIZE = 100;
 
 @Injectable()
 export class QueueWorkerService {
-  private readonly logger = new Logger(QueueWorkerService.name);
+  private logger?: Logger;
   private readonly workers: Worker<QueuePayload>[] = [];
   private readonly producer: Redis;
   private readonly consumer: Redis;
@@ -57,7 +58,8 @@ export class QueueWorkerService {
       queue.on("error", () => this.warn());
   }
 
-  start(): void {
+  start(logger?: Logger): void {
+    this.logger = logger;
     for (const type of OUTBOX_TYPES) {
       const worker = new Worker<QueuePayload>(
         QUEUE_NAMES[type],
@@ -68,8 +70,8 @@ export class QueueWorkerService {
         },
       );
       worker.on("error", () => this.warn());
-      worker.on("failed", (job) =>
-        this.logger.warn(`${QUEUE_NAMES[type]} job ${job?.id} failed`),
+      worker.on("failed", () =>
+        this.logger?.warn({ event: "queue_attempt_failed", queue: QUEUE_NAMES[type] }),
       );
       this.workers.push(worker);
     }
@@ -81,6 +83,14 @@ export class QueueWorkerService {
           this.sweeper = undefined;
         });
     }, RECONCILE_INTERVAL_MS);
+  }
+
+  async queueCounts() {
+    return Promise.all(OUTBOX_TYPES.map(async (type) => {
+      const { waiting, active, delayed, failed } = await this.queues[type]
+        .getJobCounts("waiting", "active", "delayed", "failed");
+      return { queue: QUEUE_NAMES[type], counts: { waiting, active, delayed, failed } };
+    }));
   }
 
   async close(): Promise<void> {
@@ -196,8 +206,6 @@ export class QueueWorkerService {
   private warn(): void {
     if (Date.now() - this.lastWarning < REDIS_RECOVERY_MS) return;
     this.lastWarning = Date.now();
-    this.logger.warn(
-      "Queue or outbox unavailable. Pending tasks will be reconciled.",
-    );
+    this.logger?.warn({ event: "queue_or_outbox_unavailable" });
   }
 }

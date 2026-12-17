@@ -5,6 +5,7 @@ import {
   Header,
   Headers,
   HttpCode,
+  HttpException,
   HttpStatus,
   Param,
   ParseUUIDPipe,
@@ -21,6 +22,7 @@ import {
 } from "@nestjs/swagger";
 import { ThrottlerGuard } from "@nestjs/throttler";
 import type { Response } from "express";
+import { ApiMetrics } from "../../observability/api-metrics";
 import {
   AccessTokenGuard,
   CurrentUser,
@@ -38,6 +40,7 @@ export class BookingsController {
   constructor(
     private readonly bookings: BookingsService,
     private readonly release: BookingReleaseService,
+    private readonly metrics: ApiMetrics,
   ) {}
 
   @Post()
@@ -55,9 +58,19 @@ export class BookingsController {
     @Body() body: CreateBookingDto,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const result = await this.bookings.create(user.id, key, body);
-    if (result.replayed) response.status(HttpStatus.OK);
-    return result.booking;
+    try {
+      const result = await this.bookings.create(user.id, key, body);
+      this.metrics.recordBooking(result.replayed ? "replayed" : "held");
+      if (result.replayed) response.status(HttpStatus.OK);
+      return result.booking;
+    } catch (error) {
+      const payload = error instanceof HttpException ? error.getResponse() : null;
+      const code = payload && typeof payload === "object" && "code" in payload ? payload.code : null;
+      if (code === "SOLD_OUT") this.metrics.recordBooking("sold_out");
+      else if (code === "HOLD_LIMIT") this.metrics.recordBooking("hold_limit");
+      else this.metrics.recordBooking(error instanceof HttpException && error.getStatus() < 500 ? "rejected" : "error");
+      throw error;
+    }
   }
 
   @Get()

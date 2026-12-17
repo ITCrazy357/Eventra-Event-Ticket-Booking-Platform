@@ -7,6 +7,10 @@ export interface Environment {
   DATABASE_URL: string;
   REDIS_URL: string;
   QUEUE_REDIS_URL?: string;
+  METRICS_TOKEN?: string;
+  METRICS_HOST?: string;
+  API_METRICS_PORT?: number;
+  WORKER_METRICS_PORT?: number;
   AUTH_JWT_SECRET: string;
   TICKET_QR_SECRET: string;
   SMTP_HOST: string;
@@ -36,6 +40,10 @@ const environmentSchema = Joi.object<Environment>({
     .uri({ scheme: ["redis", "rediss"] })
     .required(),
   QUEUE_REDIS_URL: Joi.string().empty("").uri({ scheme: ["redis", "rediss"] }),
+  METRICS_TOKEN: Joi.string().empty("").hex().length(64),
+  METRICS_HOST: Joi.string().hostname(),
+  API_METRICS_PORT: Joi.number().integer().port().min(1),
+  WORKER_METRICS_PORT: Joi.number().integer().port().min(1),
   AUTH_JWT_SECRET: Joi.string().min(32).max(256).required(),
   TICKET_QR_SECRET: Joi.string().hex().length(64).required(),
   SMTP_HOST: Joi.string().hostname().default("127.0.0.1"),
@@ -62,6 +70,8 @@ const environmentSchema = Joi.object<Environment>({
   VNPAY_RETURN_URL: Joi.string().empty("").min(10).max(255).uri({ scheme: ["http", "https"] }),
 });
 
+export class EnvironmentValidationError extends Error {}
+
 export function validateEnvironment(raw: Record<string, unknown>): Environment {
   const { value, error } = environmentSchema.validate(raw, {
     abortEarly: false,
@@ -70,20 +80,20 @@ export function validateEnvironment(raw: Record<string, unknown>): Environment {
 
   if (error) {
     const keys = [...new Set(error.details.map(({ path }) => path.join(".")))];
-    throw new Error(
+    throw new EnvironmentValidationError(
       `Invalid or missing environment variables: ${keys.join(", ")}`,
     );
   }
 
   const database = new URL(value.DATABASE_URL);
   if (!database.hostname || database.pathname.length <= 1) {
-    throw new Error("DATABASE_URL must include a host and database name");
+    throw new EnvironmentValidationError("DATABASE_URL must include a host and database name");
   }
 
   for (const origin of value.CORS_ORIGINS.split(",").map((entry) => entry.trim())) {
     const url = URL.canParse(origin) ? new URL(origin) : undefined;
     if (!url || !["http:", "https:"].includes(url.protocol) || url.origin !== origin) {
-      throw new Error("CORS_ORIGINS must contain exact HTTP or HTTPS origins");
+      throw new EnvironmentValidationError("CORS_ORIGINS must contain exact HTTP or HTTPS origins");
     }
   }
 
@@ -91,13 +101,13 @@ export function validateEnvironment(raw: Record<string, unknown>): Environment {
     if (!value[key]) continue;
     const redis = new URL(value[key]);
     if (!redis.hostname || !/^\/(?:\d+)?$/.test(redis.pathname || "/")) {
-      throw new Error(`${key} must include a host and may specify a numeric database index`);
+      throw new EnvironmentValidationError(`${key} must include a host and may specify a numeric database index`);
     }
   }
 
   const vnpay = [value.VNPAY_TMN_CODE, value.VNPAY_HASH_SECRET, value.VNPAY_RETURN_URL];
   if (vnpay.some(Boolean) && !vnpay.every(Boolean)) {
-    throw new Error("Set VNPAY_TMN_CODE, VNPAY_HASH_SECRET and VNPAY_RETURN_URL together");
+    throw new EnvironmentValidationError("Set VNPAY_TMN_CODE, VNPAY_HASH_SECRET and VNPAY_RETURN_URL together");
   }
 
   return value;

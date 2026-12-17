@@ -20,6 +20,7 @@ Object.assign(process.env, {
 
 const { AppModule } = require('../dist/app.module');
 const { configureApp } = require('../dist/configure-app');
+const { ApiMetrics } = require('../dist/observability/api-metrics');
 const { hashPassword } = require('../dist/modules/auth/auth-credentials');
 const api = '/api/v1';
 const pool = new Pool({ connectionString: database });
@@ -128,4 +129,10 @@ test('one available ticket is held and sold exactly once after a valid payment c
     FROM ticket_inventory WHERE ticket_type_id=$1
   `, [body.items[0].ticketTypeId, booking.id]);
   assert.deepEqual(state, { reserved: 0, sold: 1, applied: 1, pending_issuance: 1 });
+  const metrics = await app.get(ApiMetrics).registry.metrics();
+  for (const outcome of ['held', 'replayed', 'sold_out']) {
+    assert.ok(metrics.includes(`eventra_booking_attempts_total{outcome="${outcome}"} 1`));
+  }
+  assert.ok(!metrics.includes(booking.id));
+  assert.ok(!metrics.includes(payment.merchantReference));
 });

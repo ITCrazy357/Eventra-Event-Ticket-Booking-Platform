@@ -39,6 +39,10 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
     await this.pool.query(query);
   }
 
+  poolCounts(): { total: number; idle: number; waiting: number } {
+    return { total: this.pool.totalCount, idle: this.pool.idleCount, waiting: this.pool.waitingCount };
+  }
+
   // Use for callbacks whose effects are all inside the database transaction.
   async transactionWithRetry<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     for (let attempt = 1; ; attempt++) {

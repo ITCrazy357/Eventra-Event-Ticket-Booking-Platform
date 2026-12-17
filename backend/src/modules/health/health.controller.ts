@@ -1,4 +1,5 @@
 import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
+import { HealthCheck, HealthCheckService, HealthIndicatorService } from "@nestjs/terminus";
 import {
   ApiOkResponse,
   ApiServiceUnavailableResponse,
@@ -19,7 +20,11 @@ const checksSchema = {
 @ApiTags("Health")
 @Controller("health")
 export class HealthController {
-  constructor(private readonly dependencies: DependencyHealthService) {}
+  constructor(
+    private readonly dependencies: DependencyHealthService,
+    private readonly health: HealthCheckService,
+    private readonly indicators: HealthIndicatorService,
+  ) {}
 
   @Get("live")
   @ApiOkResponse({
@@ -30,6 +35,7 @@ export class HealthController {
   }
 
   @Get("ready")
+  @HealthCheck({ swaggerDocumentation: false })
   @ApiOkResponse({
     schema: {
       example: {
@@ -58,7 +64,13 @@ export class HealthController {
   async ready() {
     const checks = await this.dependencies.check();
 
-    if (checks.postgres === "down" || checks.redis === "down") {
+    try {
+      await this.health.check(Object.entries(checks).map(([name, status]) => () => {
+        const indicator = this.indicators.check(name);
+        return status === "up" ? indicator.up() : indicator.down();
+      }));
+    } catch (error) {
+      if (!(error instanceof ServiceUnavailableException)) throw error;
       throw new ServiceUnavailableException({
         message: "Dependencies unavailable",
         checks,

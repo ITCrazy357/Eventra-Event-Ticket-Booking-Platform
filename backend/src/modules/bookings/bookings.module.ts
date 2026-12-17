@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { ThrottlerModule } from "@nestjs/throttler";
 import { DatabaseModule } from "../../database/database.module";
+import { ObservabilityModule } from "../../observability/api-metrics";
 import { AuthModule } from "../auth/auth.module";
 import type { AuthenticatedRequest } from "../auth/access/access-token";
 import { EventsModule } from "../events/events.module";
@@ -13,6 +14,7 @@ import { BookingsService } from "./bookings.service";
     AuthModule,
     DatabaseModule,
     EventsModule,
+    ObservabilityModule,
     ThrottlerModule.forRoot([
       { name: "ip", ttl: 60_000, limit: 1_200 },
       {

@@ -7,12 +7,14 @@ import { ConfigService } from "@nestjs/config";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import type { NextFunction, Request, Response } from "express";
 import helmet from "helmet";
+import type { Logger } from "pino";
 import { HttpExceptionFilter } from "./common/http/http-exception.filter";
 import { ResponseInterceptor } from "./common/http/response.interceptor";
 import type { Environment } from "./config/environment";
 import { RealtimeService } from "./modules/realtime/realtime.service";
+import { ApiMetrics } from "./observability/api-metrics";
 
-export function configureApp(app: INestApplication): void {
+export function configureApp(app: INestApplication, logger?: Logger): void {
   const config = app.get<ConfigService<Environment, true>>(ConfigService);
   const origins = new Set(
     config
@@ -20,6 +22,7 @@ export function configureApp(app: INestApplication): void {
       .split(",")
       .map((origin) => origin.trim()),
   );
+  app.use(app.get(ApiMetrics).middleware(logger));
   app.use(
     helmet({
       contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
@@ -39,6 +42,7 @@ export function configureApp(app: INestApplication): void {
       "Retry-After",
       "Retry-After-ip",
       "Retry-After-user",
+      "X-Request-Id",
     ],
   });
   app.get(RealtimeService).attach(app.getHttpServer(), origins);
