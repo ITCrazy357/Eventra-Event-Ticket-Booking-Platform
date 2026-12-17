@@ -1,0 +1,43 @@
+groups:
+  - name: eventra
+    rules:
+      - alert: EventraExporterDown
+        expr: up{job=~"eventra-api|eventra-worker"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus cannot scrape an Eventra process"
+      - alert: EventraDependencyDown
+        expr: eventra_dependency_up{job="eventra-api"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "An API readiness dependency is down"
+      - alert: EventraHighHttpErrorRate
+        expr: |
+          (
+            sum(rate(eventra_http_request_duration_seconds_count{status_code=~"5.."}[5m]))
+            / sum(rate(eventra_http_request_duration_seconds_count[5m])) > 0.05
+          )
+          and sum(increase(eventra_http_request_duration_seconds_count[5m])) >= 20
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than five percent of HTTP requests returned 5xx"
+      - alert: EventraPostgresPoolWaiting
+        expr: eventra_postgres_pool_connections{job="eventra-api",state="waiting"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API requests are waiting for a PostgreSQL connection"
+      - alert: EventraFailedJobs
+        expr: max by (queue) (eventra_queue_jobs{state="failed"}) > 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Eventra queue has failed jobs"

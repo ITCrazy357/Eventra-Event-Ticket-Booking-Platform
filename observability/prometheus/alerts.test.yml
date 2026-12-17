@@ -1,0 +1,48 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 10s
+
+tests:
+  - interval: 10s
+    input_series:
+      - series: 'up{job="eventra-api",instance="api:9464"}'
+        values: '1+0x12'
+      - series: 'up{job="eventra-worker",instance="worker:9465"}'
+        values: '1 0 0 0 0 1+0x7'
+      - series: 'eventra_queue_jobs{queue="ticket-email",state="failed"}'
+        values: '0 1+0x12'
+      - series: 'eventra_http_request_duration_seconds_count{status_code="200"}'
+        values: '0+9x12'
+      - series: 'eventra_http_request_duration_seconds_count{status_code="500"}'
+        values: '0+1x12'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: EventraExporterDown
+        exp_alerts: []
+      - eval_time: 40s
+        alertname: EventraExporterDown
+        exp_alerts:
+          - exp_labels:
+              job: eventra-worker
+              instance: worker:9465
+              severity: critical
+            exp_annotations:
+              summary: "Prometheus cannot scrape an Eventra process"
+      - eval_time: 50s
+        alertname: EventraExporterDown
+        exp_alerts: []
+      - eval_time: 40s
+        alertname: EventraFailedJobs
+        exp_alerts:
+          - exp_labels:
+              queue: ticket-email
+              severity: warning
+            exp_annotations:
+              summary: "Eventra queue has failed jobs"
+      - eval_time: 100s
+        alertname: EventraHighHttpErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "More than five percent of HTTP requests returned 5xx"

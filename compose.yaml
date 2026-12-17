@@ -44,6 +44,43 @@ services:
     volumes:
       - s3mock_data:/s3mockroot
 
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    profiles: [observability]
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9096}:9090"
+    volumes:
+      - ./observability/prometheus:/etc/prometheus/eventra:ro
+      - prometheus_data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/eventra/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    secrets: [metrics_token]
+
+  grafana:
+    image: grafana/grafana:13.4.0-ubuntu
+    profiles: [observability]
+    depends_on: [prometheus]
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3030}:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    secrets: [grafana_password]
+
+secrets:
+  metrics_token:
+    file: ${METRICS_TOKEN_FILE:-./.env.metrics-token}
+  grafana_password:
+    file: ${GRAFANA_PASSWORD_FILE:-./.env.grafana-password}
+
 volumes:
   postgres_data:
   s3mock_data:
+  prometheus_data:
+  grafana_data:
