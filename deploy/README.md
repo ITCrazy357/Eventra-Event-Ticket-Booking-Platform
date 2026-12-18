@@ -95,7 +95,7 @@ sequenceDiagram
     Worker->>DB: Phát hành vé theo lô và ghi outbox email
 ```
 
-ERD và ràng buộc tồn kho nằm trong [tài liệu schema](../backend/prisma/README.md). Workload, cấu hình máy và số đo p95/p99 nằm trong [benchmark Phase 13](../README.md#benchmark-backend-phase-13).
+ERD và ràng buộc tồn kho nằm trong [tài liệu schema](../backend/prisma/README.md). Workload, cấu hình máy và số đo p95/p99 nằm trong [tài liệu benchmark](../backend/test/load/README.md).
 
 ## Mục mô tả dự án cho CV
 
